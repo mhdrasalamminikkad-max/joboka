@@ -158,9 +158,15 @@ function RootComponent() {
     return content;
   }
 
+  const proxyUrl =
+    (config as { proxyUrl?: string } | undefined)?.proxyUrl ||
+    import.meta.env["VITE_CLERK_PROXY_URL"] ||
+    "";
+
   return (
     <ClerkProvider
       publishableKey={publishableKey}
+      {...(proxyUrl ? { proxyUrl } : {})}
       signInUrl="/login"
       signUpUrl="/login"
       afterSignOutUrl="/"

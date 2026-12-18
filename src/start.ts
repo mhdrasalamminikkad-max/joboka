@@ -1,6 +1,10 @@
 import { clerkMiddleware } from "@clerk/tanstack-react-start/server";
 import { createStart, createCsrfMiddleware, createMiddleware } from "@tanstack/react-start";
-import { resolveClerkPublishableKey, resolveClerkSecretKey } from "./lib/clerk-env.server";
+import {
+  resolveClerkProxyUrl,
+  resolveClerkPublishableKey,
+  resolveClerkSecretKey,
+} from "./lib/clerk-env.server";
 import { renderErrorPage } from "./lib/error-page";
 
 const errorMiddleware = createMiddleware().server(async ({ next }) => {
@@ -25,12 +29,16 @@ const csrfMiddleware = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
 });
 
-const rawClerkMiddleware = clerkMiddleware(() => ({
-  publishableKey: resolveClerkPublishableKey(),
-  secretKey: resolveClerkSecretKey(),
-  signInUrl: "/login",
-  signUpUrl: "/login",
-}));
+const rawClerkMiddleware = clerkMiddleware(() => {
+  const proxyUrl = resolveClerkProxyUrl();
+  return {
+    publishableKey: resolveClerkPublishableKey(),
+    secretKey: resolveClerkSecretKey(),
+    signInUrl: "/login",
+    signUpUrl: "/login",
+    ...(proxyUrl ? { proxyUrl } : {}),
+  };
+});
 
 const safeClerkMiddleware = createMiddleware().server(async (ctx) => {
   if (!resolveClerkPublishableKey() || !resolveClerkSecretKey()) {

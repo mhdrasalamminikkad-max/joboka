@@ -260,8 +260,9 @@ let schemaReady = false;
 export function getDb(): postgres.Sql {
   if (sqlInstance) return sqlInstance;
 
-  const url =
+  const rawUrl =
     process.env["DATABASE_URL"]?.trim() || process.env["LOVABLE_DB_MIGRATION_URL"]?.trim() || "";
+  const url = rawUrl.replace(/^['"]|['"]$/g, "");
 
   if (!url) {
     throw new Error("DATABASE_URL is not configured in environment variables.");

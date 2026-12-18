@@ -296,10 +296,13 @@ async function ensureProfileForClerkUser(
 }
 
 export const getClerkPublicConfigFn = createServerFn({ method: "GET" }).handler(async () => {
-  const { resolveClerkPublishableKey, resolveClerkSecretKey } = await import("./clerk-env.server");
+  const { resolveClerkProxyUrl, resolveClerkPublishableKey, resolveClerkSecretKey } =
+    await import("./clerk-env.server");
+  const proxyUrl = resolveClerkProxyUrl();
   return {
     publishableKey: resolveClerkPublishableKey(),
     clerkEnabled: Boolean(resolveClerkPublishableKey() && resolveClerkSecretKey()),
+    ...(proxyUrl ? { proxyUrl } : {}),
   };
 });
 
