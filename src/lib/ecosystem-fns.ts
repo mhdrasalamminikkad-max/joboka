@@ -685,8 +685,14 @@ export const getEliteStatusFn = createServerFn({ method: "GET" }).handler(async 
     import("./db.server"),
   ]);
   await ensureJobokaSchema();
-  const { isAuthenticated, userId } = await auth();
-  if (!isAuthenticated || !userId) {
+  let userId: string | null = null;
+  try {
+    const a = await auth();
+    userId = a.isAuthenticated ? a.userId : null;
+  } catch {
+    userId = null;
+  }
+  if (!userId) {
     return null;
   }
   const sql = getDb();

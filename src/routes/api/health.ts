@@ -6,6 +6,11 @@ export const Route = createFileRoute("/api/health")({
   server: {
     handlers: {
       GET: async () => {
+        const clerkPublishableKeySet = Boolean(resolveClerkPublishableKey());
+        const clerkSecretKeySet = Boolean(resolveClerkSecretKey());
+        const databaseUrlSet = Boolean(
+          process.env["DATABASE_URL"]?.trim() || process.env["LOVABLE_DB_MIGRATION_URL"]?.trim(),
+        );
         try {
           await ensureJobokaSchema();
           const sql = getDb();
@@ -13,7 +18,10 @@ export const Route = createFileRoute("/api/health")({
           return Response.json({
             ok: true,
             database: "connected",
-            clerkConfigured: Boolean(resolveClerkPublishableKey() && resolveClerkSecretKey()),
+            databaseUrlSet,
+            clerkConfigured: clerkPublishableKeySet && clerkSecretKeySet,
+            clerkPublishableKeySet,
+            clerkSecretKeySet,
             serverTime: rows[0]?.now ?? new Date().toISOString(),
           });
         } catch (err) {
@@ -22,7 +30,10 @@ export const Route = createFileRoute("/api/health")({
             {
               ok: false,
               database: "unavailable",
-              clerkConfigured: Boolean(resolveClerkPublishableKey() && resolveClerkSecretKey()),
+              databaseUrlSet,
+              clerkConfigured: clerkPublishableKeySet && clerkSecretKeySet,
+              clerkPublishableKeySet,
+              clerkSecretKeySet,
             },
             { status: 503 },
           );

@@ -313,25 +313,30 @@ export const requireClerkAuthFn = createServerFn({ method: "GET" }).handler(asyn
 });
 
 export const getSessionDataFn = createServerFn({ method: "GET" }).handler(async () => {
-  const [{ resolveClerkSecretKey }, { auth }] = await Promise.all([
+  const [{ resolveClerkPublishableKey, resolveClerkSecretKey }, { auth }] = await Promise.all([
     import("./clerk-env.server"),
     import("@clerk/tanstack-react-start/server"),
   ]);
-  if (!resolveClerkSecretKey()) {
+  if (!resolveClerkPublishableKey() || !resolveClerkSecretKey()) {
     return null;
   }
-  const { isAuthenticated, userId } = await auth();
-  if (!isAuthenticated || !userId) {
+  try {
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      return null;
+    }
+    const { profile, email, imageUrl, isAdmin } = await ensureProfileForClerkUser(userId);
+    return {
+      userId,
+      email,
+      imageUrl,
+      profile,
+      isAdmin,
+    };
+  } catch (err) {
+    console.error("[SESSION DATA ERROR]", err);
     return null;
   }
-  const { profile, email, imageUrl, isAdmin } = await ensureProfileForClerkUser(userId);
-  return {
-    userId,
-    email,
-    imageUrl,
-    profile,
-    isAdmin,
-  };
 });
 
 export const syncPendingRoleFn = createServerFn({ method: "POST" })
@@ -810,16 +815,26 @@ export const createEmployerJobFn = createServerFn({ method: "POST" })
 
 export const getWorkspaceStateFn = createServerFn({ method: "GET" }).handler(
   async (): Promise<WorkspaceSnapshot> => {
-    const [{ resolveClerkSecretKey }, { auth }, { ensureJobokaSchema, getDb }] = await Promise.all([
+    const [
+      { resolveClerkPublishableKey, resolveClerkSecretKey },
+      { auth },
+      { ensureJobokaSchema, getDb },
+    ] = await Promise.all([
       import("./clerk-env.server"),
       import("@clerk/tanstack-react-start/server"),
       import("./db.server"),
     ]);
-    if (!resolveClerkSecretKey()) {
+    if (!resolveClerkPublishableKey() || !resolveClerkSecretKey()) {
       return { savedJobIds: [], proposals: [], conversations: [], notifications: [] };
     }
-    const { isAuthenticated, userId } = await auth();
-    if (!isAuthenticated || !userId) {
+    let userId: string | null = null;
+    try {
+      const a = await auth();
+      userId = a.isAuthenticated ? a.userId : null;
+    } catch {
+      userId = null;
+    }
+    if (!userId) {
       return { savedJobIds: [], proposals: [], conversations: [], notifications: [] };
     }
     await ensureJobokaSchema();
