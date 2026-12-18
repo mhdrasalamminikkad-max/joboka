@@ -14,6 +14,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "../components/ui/sonner";
+import { ClerkConfiguredContext } from "../lib/clerk-context";
 import { getClerkPublicConfigFn } from "../lib/career-fns";
 
 function NotFoundComponent() {
@@ -138,17 +139,22 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const config = Route.useLoaderData();
+  const envPub = import.meta.env["VITE_CLERK_PUBLISHABLE_KEY"] || "";
+  const candidatePub = config?.publishableKey || (envPub.startsWith("pk_") ? envPub : "");
   const publishableKey =
-    config?.publishableKey || import.meta.env["VITE_CLERK_PUBLISHABLE_KEY"] || "";
+    candidatePub.startsWith("pk_test_") || candidatePub.startsWith("pk_live_") ? candidatePub : "";
+  const clerkReady = Boolean(publishableKey);
 
   const content = (
-    <QueryClientProvider client={queryClient}>
-      <Outlet />
-      <Toaster position="top-center" />
-    </QueryClientProvider>
+    <ClerkConfiguredContext.Provider value={clerkReady}>
+      <QueryClientProvider client={queryClient}>
+        <Outlet />
+        <Toaster position="top-center" />
+      </QueryClientProvider>
+    </ClerkConfiguredContext.Provider>
   );
 
-  if (!publishableKey) {
+  if (!clerkReady) {
     return content;
   }
 

@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 import { Logo } from "./Logo";
 import { useSession } from "@/hooks/use-session";
 import { initials } from "@/lib/career";
+import { useClerkConfigured } from "@/lib/clerk-context";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/hooks/use-workspace";
 
@@ -56,6 +57,7 @@ export function AppShell({
   wide?: boolean;
 }) {
   const isActive = useActive();
+  const clerkReady = useClerkConfigured();
   const session = useSession();
   const { proposals } = useWorkspace();
   const pending = proposals.filter(
@@ -161,17 +163,28 @@ export function AppShell({
               <span className="absolute right-2.5 top-2.5 size-2 rounded-full bg-destructive" />
             )}
           </Link>
-          <Show when="signed-in">
-            <UserButton />
-          </Show>
-          <Show when="signed-out">
+          {clerkReady ? (
+            <>
+              <Show when="signed-in">
+                <UserButton />
+              </Show>
+              <Show when="signed-out">
+                <Link
+                  to="/login"
+                  className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                >
+                  Sign in
+                </Link>
+              </Show>
+            </>
+          ) : (
             <Link
               to="/login"
               className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted"
             >
               Sign in
             </Link>
-          </Show>
+          )}
         </div>
         <main
           className={cn(

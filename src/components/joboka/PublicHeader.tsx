@@ -2,8 +2,10 @@ import { Show, UserButton } from "@clerk/tanstack-react-start";
 import { Link } from "@tanstack/react-router";
 import { Logo } from "./Logo";
 import { Button } from "@/components/ui/button";
+import { useClerkConfigured } from "@/lib/clerk-context";
 
 export function PublicHeader() {
+  const clerkReady = useClerkConfigured();
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 md:px-6">
@@ -31,20 +33,37 @@ export function PublicHeader() {
           </Link>
         </nav>
         <div className="ml-auto flex items-center gap-2">
-          <Show when="signed-out">
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/login">Sign In</Link>
-            </Button>
-            <Button asChild size="sm">
-              <Link to="/welcome">Get Started</Link>
-            </Button>
-          </Show>
-          <Show when="signed-in">
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/home">Dashboard</Link>
-            </Button>
-            <UserButton />
-          </Show>
+          {clerkReady ? (
+            <>
+              <Show when="signed-out">
+                <Button asChild variant="ghost" size="sm">
+                  <Link to="/login">Sign In</Link>
+                </Button>
+                <Button asChild size="sm">
+                  <Link to="/login" search={{ mode: "signup" }}>
+                    Create Account
+                  </Link>
+                </Button>
+              </Show>
+              <Show when="signed-in">
+                <Button asChild variant="ghost" size="sm">
+                  <Link to="/home">Dashboard</Link>
+                </Button>
+                <UserButton />
+              </Show>
+            </>
+          ) : (
+            <>
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/login">Sign In</Link>
+              </Button>
+              <Button asChild size="sm">
+                <Link to="/login" search={{ mode: "signup" }}>
+                  Create Account
+                </Link>
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </header>

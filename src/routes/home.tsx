@@ -24,6 +24,7 @@ import { Progress } from "@/components/ui/progress";
 import { useCandidate, useSession } from "@/hooks/use-session";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { completion, initials } from "@/lib/career";
+import { useClerkConfigured } from "@/lib/clerk-context";
 import { computeMatch, evaluateAutopilotMatch } from "@/lib/matching";
 
 export const Route = createFileRoute("/home")({
@@ -47,6 +48,7 @@ function greeting() {
 }
 
 function HomePage() {
+  const clerkReady = useClerkConfigured();
   const session = useSession();
   const candidate = useCandidate();
   const {
@@ -114,10 +116,22 @@ function HomePage() {
             <span className="absolute right-3 top-2.5 size-2 rounded-full bg-destructive" />
           )}
         </Link>
-        <Show when="signed-in">
-          <UserButton />
-        </Show>
-        <Show when="signed-out">
+        {clerkReady ? (
+          <>
+            <Show when="signed-in">
+              <UserButton />
+            </Show>
+            <Show when="signed-out">
+              <Link
+                to="/login"
+                aria-label="Sign in"
+                className="grid size-9 place-items-center rounded-full bg-secondary text-xs font-bold text-primary"
+              >
+                {initials(candidate.name)}
+              </Link>
+            </Show>
+          </>
+        ) : (
           <Link
             to="/login"
             aria-label="Sign in"
@@ -125,7 +139,7 @@ function HomePage() {
           >
             {initials(candidate.name)}
           </Link>
-        </Show>
+        )}
       </header>
 
       <div className="px-4 lg:px-0">
