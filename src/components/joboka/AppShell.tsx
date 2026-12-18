@@ -193,6 +193,13 @@ export function AppShell({
             hideMobileNav && "pb-0",
           )}
         >
+          {session && session.dbConnected === false && (
+            <div className="mx-4 mt-3 rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive lg:mx-0">
+              You are signed in as <strong>{displayName}</strong>, but PostgreSQL is unavailable (
+              {session.dbErrorCode ?? "DB_ERROR"}). Check <code>DATABASE_URL</code> in your server
+              environment variables to save vacancies, proposals, and your Career ID.
+            </div>
+          )}
           {children}
         </main>
       </div>

@@ -1,4 +1,4 @@
-import { ClerkProvider } from "@clerk/tanstack-react-start";
+import { ClerkProvider, useAuth } from "@clerk/tanstack-react-start";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -9,7 +9,7 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -136,6 +136,26 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+function ClerkSessionSync() {
+  const { queryClient } = Route.useRouteContext();
+  const { isLoaded, userId } = useAuth();
+  const prevUserId = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (prevUserId.current !== undefined && prevUserId.current !== userId) {
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["session"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace"] }),
+        queryClient.invalidateQueries({ queryKey: ["profile-bundle"] }),
+      ]);
+    }
+    prevUserId.current = userId ?? null;
+  }, [isLoaded, queryClient, userId]);
+
+  return null;
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const config = Route.useLoaderData();
@@ -171,6 +191,7 @@ function RootComponent() {
       signUpUrl="/login"
       afterSignOutUrl="/"
     >
+      <ClerkSessionSync />
       {content}
     </ClerkProvider>
   );

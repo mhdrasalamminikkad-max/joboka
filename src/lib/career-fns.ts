@@ -316,18 +316,23 @@ export const requireClerkAuthFn = createServerFn({ method: "GET" }).handler(asyn
 });
 
 export const getSessionDataFn = createServerFn({ method: "GET" }).handler(async () => {
-  const [{ resolveClerkPublishableKey, resolveClerkSecretKey }, { auth }] = await Promise.all([
-    import("./clerk-env.server"),
-    import("@clerk/tanstack-react-start/server"),
-  ]);
+  const [{ resolveClerkPublishableKey, resolveClerkSecretKey }, { auth, clerkClient }] =
+    await Promise.all([import("./clerk-env.server"), import("@clerk/tanstack-react-start/server")]);
   if (!resolveClerkPublishableKey() || !resolveClerkSecretKey()) {
     return null;
   }
+  let userId: string | null = null;
   try {
-    const { isAuthenticated, userId } = await auth();
-    if (!isAuthenticated || !userId) {
-      return null;
-    }
+    const a = await auth();
+    userId = a.isAuthenticated ? a.userId : null;
+  } catch {
+    return null;
+  }
+  if (!userId) {
+    return null;
+  }
+
+  try {
     const { profile, email, imageUrl, isAdmin } = await ensureProfileForClerkUser(userId);
     return {
       userId,
@@ -335,10 +340,78 @@ export const getSessionDataFn = createServerFn({ method: "GET" }).handler(async 
       imageUrl,
       profile,
       isAdmin,
+      dbConnected: true as const,
+      dbErrorCode: null,
     };
   } catch (err) {
-    console.error("[SESSION DATA ERROR]", err);
-    return null;
+    console.error("[SESSION DATA DB ERROR]", err);
+    const dbErrorCode =
+      err && typeof err === "object" && "code" in err ? String(err.code) : "DB_ERROR";
+    let email = "";
+    let fullName = "Member";
+    let imageUrl = "";
+    try {
+      const user = await clerkClient().users.getUser(userId);
+      const primary =
+        user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId) ??
+        user.emailAddresses[0];
+      email = primary?.emailAddress ?? "";
+      fullName =
+        [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
+        user.username ||
+        "Member";
+      imageUrl = user.imageUrl ?? "";
+    } catch {
+      // Ignore Clerk lookup fallback error
+    }
+    const nowIso = new Date().toISOString();
+    const fallbackProfile: JobokaProfileRow = {
+      user_id: userId,
+      career_id: "PENDING-DB",
+      email,
+      full_name: fullName,
+      headline: "",
+      city: "",
+      bio: "",
+      account_type: "seeker",
+      availability_mode: "open",
+      experience_years: 0,
+      qualification: "",
+      skills: [],
+      languages: [],
+      expected_salary: null,
+      preferred_cities: [],
+      work_modes: [],
+      preferred_industries: [],
+      is_public: false,
+      avatar_url: imageUrl,
+      privacy_show_photo: true,
+      privacy_show_salary: false,
+      privacy_show_email: false,
+      autopilot_enabled: false,
+      autopilot_notifications: true,
+      desired_role: "",
+      company_characteristics: [],
+      career_goals: "",
+      required_benefits: [],
+      min_acceptable_salary: null,
+      excluded_employers: [],
+      notify_proposals: true,
+      notify_messages: true,
+      consent_marketing: false,
+      account_status: "active",
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    return {
+      userId,
+      email,
+      imageUrl,
+      profile: fallbackProfile,
+      isAdmin: false,
+      dbConnected: false as const,
+      dbErrorCode,
+    };
   }
 });
 

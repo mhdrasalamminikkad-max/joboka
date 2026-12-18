@@ -14,7 +14,7 @@ export function useSession() {
   const qc = useQueryClient();
 
   useEffect(() => {
-    if (!query.data || typeof window === "undefined") return;
+    if (!query.data || query.data.dbConnected === false || typeof window === "undefined") return;
     try {
       const pending = window.sessionStorage.getItem(PENDING_ROLE_STORAGE_KEY);
       if (pending === "seeker" || pending === "employer" || pending === "both") {
