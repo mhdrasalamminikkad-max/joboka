@@ -1,28 +1,50 @@
+import { useClerk } from "@clerk/tanstack-react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { supabase } from "@/integrations/supabase/client";
-import { sessionQuery } from "@/lib/career-queries";
+import { useEffect } from "react";
 import { toCandidate } from "@/lib/career";
-import { demoCandidate } from "@/lib/demo-data";
+import { sessionQuery } from "@/lib/career-queries";
+import { EMPTY_GUEST_CANDIDATE } from "@/lib/joboka-types";
+import { syncPendingRoleFn } from "@/lib/career-fns";
 
-/** The signed-in account, or null for visitors (who see the labelled demo workspace). */
+export const PENDING_ROLE_STORAGE_KEY = "joboka_pending_role";
+
+/** The signed-in Clerk + PostgreSQL account, or null for guests. */
 export function useSession() {
-  return useQuery(sessionQuery).data ?? null;
+  const query = useQuery(sessionQuery);
+  const qc = useQueryClient();
+
+  useEffect(() => {
+    if (!query.data || typeof window === "undefined") return;
+    try {
+      const pending = window.sessionStorage.getItem(PENDING_ROLE_STORAGE_KEY);
+      if (pending === "seeker" || pending === "employer" || pending === "both") {
+        window.sessionStorage.removeItem(PENDING_ROLE_STORAGE_KEY);
+        if (query.data.profile.account_type !== pending) {
+          void syncPendingRoleFn({ data: { accountType: pending } }).then(() =>
+            qc.invalidateQueries({ queryKey: ["session"] }),
+          );
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [qc, query.data]);
+
+  return query.data ?? null;
 }
 
-/** Matching input: the member's own Career ID when signed in, the demo candidate otherwise. */
+/** Matching input: the member's own Career ID when signed in, empty guest profile otherwise. */
 export function useCandidate() {
   const s = useSession();
-  return s?.profile ? toCandidate(s.profile) : demoCandidate;
+  return s?.profile ? toCandidate(s.profile) : EMPTY_GUEST_CANDIDATE;
 }
 
 export function useSignOut() {
   const qc = useQueryClient();
-  const navigate = useNavigate();
+  const clerk = useClerk();
   return async () => {
     await qc.cancelQueries();
     qc.clear();
-    await supabase.auth.signOut();
-    void navigate({ to: "/login", replace: true });
+    await clerk.signOut({ redirectUrl: "/login" });
   };
 }

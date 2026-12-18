@@ -13,6 +13,8 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as EliteRouteImport } from './routes/elite'
+import { Route as FeedRouteImport } from './routes/feed'
+import { Route as FoundingRouteImport } from './routes/founding'
 import { Route as HomeRouteImport } from './routes/home'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MessagesRouteImport } from './routes/messages'
@@ -21,7 +23,10 @@ import { Route as ProposalsRouteImport } from './routes/proposals'
 import { Route as RoleRouteImport } from './routes/role'
 import { Route as SavedRouteImport } from './routes/saved'
 import { Route as WelcomeRouteImport } from './routes/welcome'
+import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
+import { Route as AuthenticatedEmployerRouteImport } from './routes/_authenticated/employer'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
+import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as CompanyCompanyIdRouteImport } from './routes/company.$companyId'
 import { Route as IdCareerIdRouteImport } from './routes/id.$careerId'
 import { Route as JobsIndexRouteImport } from './routes/jobs.index'
@@ -44,6 +49,16 @@ const AboutRoute = AboutRouteImport.update({
 const EliteRoute = EliteRouteImport.update({
   id: '/elite',
   path: '/elite',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeedRoute = FeedRouteImport.update({
+  id: '/feed',
+  path: '/feed',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FoundingRoute = FoundingRouteImport.update({
+  id: '/founding',
+  path: '/founding',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HomeRoute = HomeRouteImport.update({
@@ -86,10 +101,25 @@ const WelcomeRoute = WelcomeRouteImport.update({
   path: '/welcome',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedEmployerRoute = AuthenticatedEmployerRouteImport.update({
+  id: '/employer',
+  path: '/employer',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedProfileRoute = AuthenticatedProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
   getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const ApiHealthRoute = ApiHealthRouteImport.update({
+  id: '/api/health',
+  path: '/api/health',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const CompanyCompanyIdRoute = CompanyCompanyIdRouteImport.update({
   id: '/company/$companyId',
@@ -116,6 +146,8 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/elite': typeof EliteRoute
+  '/feed': typeof FeedRoute
+  '/founding': typeof FoundingRoute
   '/home': typeof HomeRoute
   '/login': typeof LoginRoute
   '/messages': typeof MessagesRoute
@@ -124,7 +156,10 @@ export interface FileRoutesByFullPath {
   '/role': typeof RoleRoute
   '/saved': typeof SavedRoute
   '/welcome': typeof WelcomeRoute
+  '/admin': typeof AuthenticatedAdminRoute
+  '/employer': typeof AuthenticatedEmployerRoute
   '/profile': typeof AuthenticatedProfileRoute
+  '/api/health': typeof ApiHealthRoute
   '/company/$companyId': typeof CompanyCompanyIdRoute
   '/id/$careerId': typeof IdCareerIdRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
@@ -134,6 +169,8 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/elite': typeof EliteRoute
+  '/feed': typeof FeedRoute
+  '/founding': typeof FoundingRoute
   '/home': typeof HomeRoute
   '/login': typeof LoginRoute
   '/messages': typeof MessagesRoute
@@ -142,7 +179,10 @@ export interface FileRoutesByTo {
   '/role': typeof RoleRoute
   '/saved': typeof SavedRoute
   '/welcome': typeof WelcomeRoute
+  '/admin': typeof AuthenticatedAdminRoute
+  '/employer': typeof AuthenticatedEmployerRoute
   '/profile': typeof AuthenticatedProfileRoute
+  '/api/health': typeof ApiHealthRoute
   '/company/$companyId': typeof CompanyCompanyIdRoute
   '/id/$careerId': typeof IdCareerIdRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
@@ -154,6 +194,8 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/about': typeof AboutRoute
   '/elite': typeof EliteRoute
+  '/feed': typeof FeedRoute
+  '/founding': typeof FoundingRoute
   '/home': typeof HomeRoute
   '/login': typeof LoginRoute
   '/messages': typeof MessagesRoute
@@ -162,7 +204,10 @@ export interface FileRoutesById {
   '/role': typeof RoleRoute
   '/saved': typeof SavedRoute
   '/welcome': typeof WelcomeRoute
+  '/_authenticated/admin': typeof AuthenticatedAdminRoute
+  '/_authenticated/employer': typeof AuthenticatedEmployerRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
+  '/api/health': typeof ApiHealthRoute
   '/company/$companyId': typeof CompanyCompanyIdRoute
   '/id/$careerId': typeof IdCareerIdRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
@@ -174,6 +219,8 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/elite'
+    | '/feed'
+    | '/founding'
     | '/home'
     | '/login'
     | '/messages'
@@ -182,7 +229,10 @@ export interface FileRouteTypes {
     | '/role'
     | '/saved'
     | '/welcome'
+    | '/admin'
+    | '/employer'
     | '/profile'
+    | '/api/health'
     | '/company/$companyId'
     | '/id/$careerId'
     | '/jobs/$jobId'
@@ -192,6 +242,8 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/elite'
+    | '/feed'
+    | '/founding'
     | '/home'
     | '/login'
     | '/messages'
@@ -200,7 +252,10 @@ export interface FileRouteTypes {
     | '/role'
     | '/saved'
     | '/welcome'
+    | '/admin'
+    | '/employer'
     | '/profile'
+    | '/api/health'
     | '/company/$companyId'
     | '/id/$careerId'
     | '/jobs/$jobId'
@@ -211,6 +266,8 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/about'
     | '/elite'
+    | '/feed'
+    | '/founding'
     | '/home'
     | '/login'
     | '/messages'
@@ -219,7 +276,10 @@ export interface FileRouteTypes {
     | '/role'
     | '/saved'
     | '/welcome'
+    | '/_authenticated/admin'
+    | '/_authenticated/employer'
     | '/_authenticated/profile'
+    | '/api/health'
     | '/company/$companyId'
     | '/id/$careerId'
     | '/jobs/$jobId'
@@ -231,6 +291,8 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AboutRoute: typeof AboutRoute
   EliteRoute: typeof EliteRoute
+  FeedRoute: typeof FeedRoute
+  FoundingRoute: typeof FoundingRoute
   HomeRoute: typeof HomeRoute
   LoginRoute: typeof LoginRoute
   MessagesRoute: typeof MessagesRoute
@@ -239,6 +301,7 @@ export interface RootRouteChildren {
   RoleRoute: typeof RoleRoute
   SavedRoute: typeof SavedRoute
   WelcomeRoute: typeof WelcomeRoute
+  ApiHealthRoute: typeof ApiHealthRoute
   CompanyCompanyIdRoute: typeof CompanyCompanyIdRoute
   IdCareerIdRoute: typeof IdCareerIdRoute
   JobsJobIdRoute: typeof JobsJobIdRoute
@@ -273,6 +336,20 @@ declare module '@tanstack/react-router' {
       path: '/elite'
       fullPath: '/elite'
       preLoaderRoute: typeof EliteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/feed': {
+      id: '/feed'
+      path: '/feed'
+      fullPath: '/feed'
+      preLoaderRoute: typeof FeedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/founding': {
+      id: '/founding'
+      path: '/founding'
+      fullPath: '/founding'
+      preLoaderRoute: typeof FoundingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/home': {
@@ -331,12 +408,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WelcomeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin': {
+      id: '/_authenticated/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AuthenticatedAdminRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/employer': {
+      id: '/_authenticated/employer'
+      path: '/employer'
+      fullPath: '/employer'
+      preLoaderRoute: typeof AuthenticatedEmployerRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/profile': {
       id: '/_authenticated/profile'
       path: '/profile'
       fullPath: '/profile'
       preLoaderRoute: typeof AuthenticatedProfileRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/health': {
+      id: '/api/health'
+      path: '/api/health'
+      fullPath: '/api/health'
+      preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/company/$companyId': {
       id: '/company/$companyId'
@@ -370,10 +468,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
+  AuthenticatedEmployerRoute: typeof AuthenticatedEmployerRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAdminRoute: AuthenticatedAdminRoute,
+  AuthenticatedEmployerRoute: AuthenticatedEmployerRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
 }
 
@@ -385,6 +487,8 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AboutRoute: AboutRoute,
   EliteRoute: EliteRoute,
+  FeedRoute: FeedRoute,
+  FoundingRoute: FoundingRoute,
   HomeRoute: HomeRoute,
   LoginRoute: LoginRoute,
   MessagesRoute: MessagesRoute,
@@ -393,6 +497,7 @@ const rootRouteChildren: RootRouteChildren = {
   RoleRoute: RoleRoute,
   SavedRoute: SavedRoute,
   WelcomeRoute: WelcomeRoute,
+  ApiHealthRoute: ApiHealthRoute,
   CompanyCompanyIdRoute: CompanyCompanyIdRoute,
   IdCareerIdRoute: IdCareerIdRoute,
   JobsJobIdRoute: JobsJobIdRoute,

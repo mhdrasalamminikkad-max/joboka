@@ -3,15 +3,27 @@ import { z } from "zod";
 import { toast } from "sonner";
 import { AppShell } from "@/components/joboka/AppShell";
 import { CompanyLogo } from "@/components/joboka/CompanyLogo";
-import { DemoNotice, PageHeader } from "@/components/joboka/ui";
+import { PageHeader } from "@/components/joboka/ui";
 import { Button } from "@/components/ui/button";
-import { getCompany, type Proposal } from "@/lib/demo-data";
-import { useDemoStore } from "@/lib/demo-store";
+import { requireClerkAuthFn } from "@/lib/career-fns";
+import { PIPELINE_STAGE_LABEL, type Proposal } from "@/lib/joboka-types";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/proposals")({
   validateSearch: z.object({ tab: z.string().optional() }),
-  head: () => ({ meta: [{ title: "Proposals — Joboka" }, { name: "description", content: "Your received and sent proposals." }, { property: "og:title", content: "Proposals — Joboka" }, { property: "og:description", content: "Received and sent proposals." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }, { name: "robots", content: "noindex" }] }),
+  beforeLoad: async () => await requireClerkAuthFn(),
+  head: () => ({
+    meta: [
+      { title: "Proposals — Joboka" },
+      { name: "description", content: "Your received and sent proposals." },
+      { property: "og:title", content: "Proposals — Joboka" },
+      { property: "og:description", content: "Received and sent proposals." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
   component: ProposalsPage,
 });
 
@@ -25,18 +37,23 @@ const tabs = [
 
 function filter(list: Proposal[], tab: string) {
   switch (tab) {
-    case "sent": return list.filter((p) => p.direction === "sent" && p.status === "PENDING");
-    case "accepted": return list.filter((p) => p.status === "ACCEPTED");
-    case "declined": return list.filter((p) => p.status === "DECLINED");
-    case "closed": return list.filter((p) => p.status === "WITHDRAWN" || p.status === "EXPIRED");
-    default: return list.filter((p) => p.direction === "received" && p.status === "PENDING");
+    case "sent":
+      return list.filter((p) => p.direction === "sent" && p.status === "PENDING");
+    case "accepted":
+      return list.filter((p) => p.status === "ACCEPTED");
+    case "declined":
+      return list.filter((p) => p.status === "DECLINED");
+    case "closed":
+      return list.filter((p) => p.status === "WITHDRAWN" || p.status === "EXPIRED");
+    default:
+      return list.filter((p) => p.direction === "received" && p.status === "PENDING");
   }
 }
 
 function ProposalsPage() {
   const { tab = "received" } = Route.useSearch();
   const navigate = Route.useNavigate();
-  const { proposals, setProposalStatus, conversations } = useDemoStore();
+  const { getCompany, proposals, setProposalStatus, conversations } = useWorkspace();
   const list = filter(proposals, tab);
 
   return (
@@ -47,8 +64,23 @@ function ProposalsPage() {
           {tabs.map(([v, l]) => {
             const n = filter(proposals, v).length;
             return (
-              <button key={v} role="tab" type="button" aria-selected={tab === v} onClick={() => navigate({ to: ".", search: { tab: v === "received" ? undefined : v } })} className={cn("h-10 shrink-0 rounded-lg px-3.5 text-sm font-medium", tab === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
-                {l}{v === "received" && n > 0 ? ` (${n})` : ""}
+              <button
+                key={v}
+                role="tab"
+                type="button"
+                aria-selected={tab === v}
+                onClick={() =>
+                  navigate({ to: ".", search: { tab: v === "received" ? undefined : v } })
+                }
+                className={cn(
+                  "h-10 shrink-0 rounded-lg px-3.5 text-sm font-medium",
+                  tab === v
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:bg-muted",
+                )}
+              >
+                {l}
+                {v === "received" && n > 0 ? ` (${n})` : ""}
               </button>
             );
           })}
@@ -69,31 +101,90 @@ function ProposalsPage() {
                   <span className="text-xs text-muted-foreground">{p.when}</span>
                 </div>
                 <p className="mt-3 text-sm text-foreground/85">{p.message}</p>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="rounded-md bg-secondary px-2 py-0.5 font-medium text-primary">
+                    Stage: {PIPELINE_STAGE_LABEL[p.pipelineStage] ?? p.pipelineStage}
+                  </span>
+                  {p.employerViewedAt && (
+                    <span className="text-muted-foreground">Reviewed by employer</span>
+                  )}
+                </div>
+                {p.offerDetails && (
+                  <p className="mt-2 rounded-lg border border-primary/20 bg-secondary/40 p-2.5 text-xs font-medium text-primary">
+                    Offer details: {p.offerDetails}
+                  </p>
+                )}
                 {p.status === "PENDING" && p.direction === "received" && (
                   <div className="mt-4 grid grid-cols-2 gap-3">
-                    <Button onClick={() => { setProposalStatus(p.id, "ACCEPTED"); toast.success("It's a match", { description: `You can now message ${c?.name}.` }); }}>Accept</Button>
-                    <Button variant="outline" onClick={() => { setProposalStatus(p.id, "DECLINED"); toast("Proposal declined"); }}>Decline</Button>
+                    <Button
+                      onClick={() => {
+                        void setProposalStatus(p.id, "ACCEPTED").then(() =>
+                          toast.success("It's a match", {
+                            description: `You can now message ${c?.name ?? "the employer"}.`,
+                          }),
+                        );
+                      }}
+                    >
+                      Accept
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        void setProposalStatus(p.id, "DECLINED").then(() =>
+                          toast("Proposal declined"),
+                        );
+                      }}
+                    >
+                      Decline
+                    </Button>
                   </div>
                 )}
                 {p.status === "PENDING" && p.direction === "sent" && (
                   <div className="mt-4 flex items-center justify-between gap-3">
                     <span className="text-sm text-muted-foreground">Awaiting response</span>
-                    <Button variant="outline" size="sm" onClick={() => { setProposalStatus(p.id, "WITHDRAWN"); toast("Proposal withdrawn"); }}>Withdraw</Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        void setProposalStatus(p.id, "WITHDRAWN").then(() =>
+                          toast("Proposal withdrawn"),
+                        );
+                      }}
+                    >
+                      Withdraw
+                    </Button>
                   </div>
                 )}
                 {p.status === "ACCEPTED" && (
                   <div className="mt-4 flex gap-3">
-                    <Button asChild size="sm"><Link to="/messages" search={{ c: conv?.id }}>Message</Link></Button>
-                    <Button asChild size="sm" variant="outline"><Link to="/jobs/$jobId" params={{ jobId: p.jobId }}>View job</Link></Button>
+                    <Button asChild size="sm">
+                      <Link to="/messages" search={{ c: conv?.id }}>
+                        Message
+                      </Link>
+                    </Button>
+                    <Button asChild size="sm" variant="outline">
+                      <Link to="/jobs/$jobId" params={{ jobId: p.jobId }}>
+                        View job
+                      </Link>
+                    </Button>
                   </div>
                 )}
-                {(p.status === "DECLINED" || p.status === "WITHDRAWN" || p.status === "EXPIRED") && <p className="mt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">{p.status.toLowerCase()}</p>}
+                {(p.status === "DECLINED" ||
+                  p.status === "WITHDRAWN" ||
+                  p.status === "EXPIRED") && (
+                  <p className="mt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {p.status.toLowerCase()}
+                  </p>
+                )}
               </article>
             );
           })}
         </div>
-        {list.length === 0 && <div className="mt-4 rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No proposals here yet.</div>}
-        <DemoNotice className="mt-5" />
+        {list.length === 0 && (
+          <div className="mt-4 rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+            No proposals here yet.
+          </div>
+        )}
       </div>
     </AppShell>
   );

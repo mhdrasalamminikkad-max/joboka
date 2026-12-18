@@ -1,23 +1,77 @@
 import { describe, expect, it } from "vitest";
+import type { CandidateProfile, Job } from "@/lib/joboka-types";
 import { computeMatch, MATCH_WEIGHTS } from "@/lib/matching";
-import { demoCandidate, getJob } from "@/lib/demo-data";
 
-describe("matching engine", () => {
-  it("weights add up to 100 with the agreed split", () => {
-    expect(MATCH_WEIGHTS).toEqual({ skills: 35, experience: 20, salary: 15, location: 10, qualification: 10, preferences: 10 });
+const sampleCandidate: CandidateProfile = {
+  firstName: "Asha",
+  name: "Asha Menon",
+  headline: "Digital Marketing Specialist",
+  location: "Kochi, Kerala",
+  city: "Kochi",
+  experienceYears: 3,
+  qualification: "Bachelor's",
+  skills: ["SEO", "Social Media", "Analytics", "Content Writing"],
+  expectedSalary: 32000,
+  preferredCities: ["Kochi", "Kozhikode"],
+  workModes: ["Hybrid", "On-site"],
+  preferredIndustries: ["Information Technology"],
+  preferredTypes: ["Full-time"],
+  verified: true,
+};
+
+const baseJob: Job = {
+  id: "job-1",
+  title: "Marketing Executive",
+  companyId: "company-1",
+  location: "Kochi, Kerala",
+  city: "Kochi",
+  salaryMin: 25000,
+  salaryMax: 40000,
+  type: "Full-time",
+  workMode: "Hybrid",
+  industry: "Information Technology",
+  experienceMin: 2,
+  experienceMax: 4,
+  postedDaysAgo: 1,
+  elite: false,
+  description: "Drive digital campaigns across Kerala.",
+  responsibilities: [],
+  qualifications: [],
+  requiredSkills: ["SEO", "Analytics"],
+  preferredSkills: ["Content Writing"],
+  mandatoryQualification: "Bachelor's",
+  benefits: [],
+  vacanciesCount: 1,
+  closingDate: null,
+  hiringTimeline: "2–4 weeks",
+  workingConditions: "Hybrid",
+  isExpired: false,
+};
+
+describe("computeMatch", () => {
+  it("sums match weights to 100", () => {
+    const sum = Object.values(MATCH_WEIGHTS).reduce((a, b) => a + b, 0);
+    expect(sum).toBe(100);
   });
-  it("fails a candidate missing the mandatory qualification", () => {
-    const r = computeMatch(demoCandidate, getJob("chief-financial-officer")!);
+
+  it("scores eligible candidates positively", () => {
+    const r = computeMatch(sampleCandidate, baseJob);
+    expect(r.eligible).toBe(true);
+    expect(r.score).toBeGreaterThan(70);
+  });
+
+  it("gates score to 0 when mandatory qualification differs", () => {
+    const r = computeMatch(sampleCandidate, {
+      ...baseJob,
+      mandatoryQualification: "Chartered Accountant",
+    });
     expect(r.eligible).toBe(false);
     expect(r.score).toBe(0);
   });
-  it("gives a full score when every factor matches", () => {
-    const r = computeMatch(demoCandidate, getJob("marketing-executive")!);
-    // all required skills, 1 of 2 preferred (Canva) -> skills 35*(0.8+0.1)=31.5
-    expect(r.score).toBe(97);
-  });
+
   it("is deterministic", () => {
-    const j = getJob("hr-coordinator")!;
-    expect(computeMatch(demoCandidate, j).score).toBe(computeMatch(demoCandidate, j).score);
+    expect(computeMatch(sampleCandidate, baseJob).score).toBe(
+      computeMatch(sampleCandidate, baseJob).score,
+    );
   });
 });

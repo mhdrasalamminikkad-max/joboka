@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { completion, splitList, toCandidate, type ProfileFields } from "@/lib/career";
 
-const empty: ProfileFields = { full_name: "", headline: "", city: "", bio: "", qualification: "", skills: [], languages: [], experience_years: 0, expected_salary: null, preferred_cities: [], work_modes: [], preferred_industries: [] };
+const empty: ProfileFields = {
+  full_name: "",
+  headline: "",
+  city: "",
+  bio: "",
+  qualification: "",
+  skills: [],
+  languages: [],
+  experience_years: 0,
+  expected_salary: null,
+  preferred_cities: [],
+  work_modes: [],
+  preferred_industries: [],
+};
 
 describe("Career ID completion", () => {
   it("is 0% for a blank profile and lists what is missing", () => {
@@ -10,9 +23,24 @@ describe("Career ID completion", () => {
     expect(r.missing).toHaveLength(10);
   });
   it("is computed from real fields, 100% only when everything is filled", () => {
-    const full: ProfileFields = { ...empty, full_name: "Asha Nair", headline: "Nurse", city: "Kochi", bio: "Registered nurse with five years of ward and ICU experience.", qualification: "Nursing", skills: ["Patient Care", "ICU", "Communication"], languages: ["Malayalam"] };
+    const full: ProfileFields = {
+      ...empty,
+      full_name: "Asha Nair",
+      headline: "Nurse",
+      city: "Kochi",
+      bio: "Registered nurse with five years of ward and ICU experience.",
+      qualification: "Nursing",
+      skills: ["Patient Care", "ICU", "Communication"],
+      languages: ["Malayalam"],
+    };
     expect(completion(full, []).percent).toBe(70);
-    expect(completion(full, [{ category: "education" }, { category: "experience" }, { category: "project" }]).percent).toBe(100);
+    expect(
+      completion(full, [
+        { category: "education" },
+        { category: "experience" },
+        { category: "project" },
+      ]).percent,
+    ).toBe(100);
   });
 });
 
@@ -21,7 +49,12 @@ describe("Career ID helpers", () => {
     expect(splitList(" Sales, CRM ,Sales,, ")).toEqual(["Sales", "CRM"]);
   });
   it("only passes job-relevant fields to matching", () => {
-    const c = toCandidate({ ...empty, full_name: "Asha Nair", city: "Kochi", work_modes: ["Remote", "Anything"] });
+    const c = toCandidate({
+      ...empty,
+      full_name: "Asha Nair",
+      city: "Kochi",
+      work_modes: ["Remote", "Anything"],
+    });
     expect(c.firstName).toBe("Asha");
     expect(c.workModes).toEqual(["Remote"]);
     expect(c.preferredCities).toEqual(["Kochi"]);

@@ -1,32 +1,60 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { BadgeCheck, CalendarDays, CheckCheck, Check, Flag, MoreVertical, Paperclip, Send, ShieldOff } from "lucide-react";
+import {
+  BadgeCheck,
+  CalendarDays,
+  CheckCheck,
+  Check,
+  Flag,
+  MoreVertical,
+  Paperclip,
+  Send,
+  ShieldOff,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/joboka/AppShell";
 import { CompanyLogo } from "@/components/joboka/CompanyLogo";
-import { BackButton, DemoNotice, PageHeader } from "@/components/joboka/ui";
+import { BackButton, PageHeader } from "@/components/joboka/ui";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { getCompany } from "@/lib/demo-data";
-import { useDemoStore } from "@/lib/demo-store";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useWorkspace } from "@/hooks/use-workspace";
+import { requireClerkAuthFn } from "@/lib/career-fns";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/messages")({
   validateSearch: z.object({ c: z.string().optional() }),
-  head: () => ({ meta: [{ title: "Messages — Joboka" }, { name: "description", content: "Private conversations with your matches." }, { property: "og:title", content: "Messages — Joboka" }, { property: "og:description", content: "Private conversations." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }, { name: "robots", content: "noindex" }] }),
+  beforeLoad: async () => await requireClerkAuthFn(),
+  head: () => ({
+    meta: [
+      { title: "Messages — Joboka" },
+      { name: "description", content: "Private conversations with your matches." },
+      { property: "og:title", content: "Messages — Joboka" },
+      { property: "og:description", content: "Private conversations." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
   component: MessagesPage,
 });
 
 function MessagesPage() {
   const { c } = Route.useSearch();
-  const { conversations, sendMessage, setInterviewStatus } = useDemoStore();
+  const { conversations, getCompany, sendMessage, setInterviewStatus } = useWorkspace();
   const [text, setText] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const conv = conversations.find((x) => x.id === c);
   const company = conv ? getCompany(conv.companyId) : undefined;
 
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [conv?.messages.length, c]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [conv?.messages.length, c]);
 
   const list = (
     <ul className="divide-y divide-border">
@@ -35,11 +63,32 @@ function MessagesPage() {
         const last = cv.messages[cv.messages.length - 1];
         return (
           <li key={cv.id}>
-            <Link to="/messages" search={{ c: cv.id }} className={cn("flex items-center gap-3 px-4 py-3 hover:bg-muted/60", cv.id === c && "bg-secondary/60")}>
+            <Link
+              to="/messages"
+              search={{ c: cv.id }}
+              className={cn(
+                "flex items-center gap-3 px-4 py-3 hover:bg-muted/60",
+                cv.id === c && "bg-secondary/60",
+              )}
+            >
               {co && <CompanyLogo variant={co.logo} />}
               <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1 truncate font-semibold">{co?.name}{co?.verified && <BadgeCheck className="size-4 shrink-0 fill-primary text-primary-foreground" aria-label="Verified" />}</span>
-                <span className="block truncate text-sm text-muted-foreground">{last ? (last.interview ? "Interview invitation" : last.text) : "You're matched — say hello"}</span>
+                <span className="flex items-center gap-1 truncate font-semibold">
+                  {co?.name}
+                  {co?.verified && (
+                    <BadgeCheck
+                      className="size-4 shrink-0 fill-primary text-primary-foreground"
+                      aria-label="Verified"
+                    />
+                  )}
+                </span>
+                <span className="block truncate text-sm text-muted-foreground">
+                  {last
+                    ? last.interview
+                      ? "Interview invitation"
+                      : last.text
+                    : "You're matched — say hello"}
+                </span>
               </span>
               <span className="text-xs text-muted-foreground">{last?.time}</span>
             </Link>
@@ -53,30 +102,65 @@ function MessagesPage() {
     e.preventDefault();
     const t = text.trim();
     if (!conv || !t) return;
-    if (t.length > 2000) { toast.error("Message is too long"); return; }
-    sendMessage(conv.id, t);
+    if (t.length > 2000) {
+      toast.error("Message is too long");
+      return;
+    }
+    void sendMessage(conv.id, t);
     setText("");
   };
 
   const thread = conv && company && (
     <div className="flex h-dvh flex-col bg-card lg:h-[calc(100dvh-104px)] lg:rounded-r-xl">
       <header className="flex h-16 shrink-0 items-center gap-2 border-b border-border px-2 lg:px-4">
-        <span className="lg:hidden"><BackButton fallback="/messages" /></span>
+        <span className="lg:hidden">
+          <BackButton fallback="/messages" />
+        </span>
         <CompanyLogo variant={company.logo} className="size-10" />
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1 truncate font-semibold">{company.name}{company.verified && <BadgeCheck className="size-4 shrink-0 fill-primary text-primary-foreground" aria-label="Verified" />}</p>
+          <p className="flex items-center gap-1 truncate font-semibold">
+            {company.name}
+            {company.verified && (
+              <BadgeCheck
+                className="size-4 shrink-0 fill-primary text-primary-foreground"
+                aria-label="Verified"
+              />
+            )}
+          </p>
           <p className="truncate text-xs text-muted-foreground">Matched · {company.location}</p>
         </div>
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><button type="button" aria-label="More options" className="grid size-11 place-items-center rounded-lg hover:bg-muted"><MoreVertical className="size-5" /></button></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="More options"
+              className="grid size-11 place-items-center rounded-lg hover:bg-muted"
+            >
+              <MoreVertical className="size-5" />
+            </button>
+          </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => toast("Report received", { description: "Our trust team reviews every report." })}><Flag /> Report</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => toast("Blocked", { description: `${company.name} can no longer message you.` })}><ShieldOff /> Block</DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() =>
+                toast("Report received", { description: "Our trust team reviews every report." })
+              }
+            >
+              <Flag /> Report
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() =>
+                toast("Blocked", { description: `${company.name} can no longer message you.` })
+              }
+            >
+              <ShieldOff /> Block
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
       <div className="flex-1 space-y-3 overflow-y-auto bg-background px-4 py-4">
-        <p className="mx-auto w-fit rounded-md bg-muted px-3 py-1 text-xs text-muted-foreground">Today</p>
+        <p className="mx-auto w-fit rounded-md bg-muted px-3 py-1 text-xs text-muted-foreground">
+          Today
+        </p>
         {conv.messages.map((m) => (
           <div key={m.id} className={cn("flex", m.from === "me" ? "justify-end" : "justify-start")}>
             {m.interview ? (
@@ -85,25 +169,62 @@ function MessagesPage() {
                   <CalendarDays className="size-6 shrink-0 text-primary" aria-hidden />
                   <div className="text-sm">
                     <p className="font-semibold">Interview Invitation</p>
-                    <p>{m.interview.date}</p><p>{m.interview.time}</p><p>{m.interview.mode}</p>
+                    <p>{m.interview.date}</p>
+                    <p>{m.interview.time}</p>
+                    <p>{m.interview.mode}</p>
                   </div>
                 </div>
                 {m.interview.status === "PENDING" ? (
                   <div className="mt-3 grid grid-cols-2 gap-2">
-                    <Button size="sm" onClick={() => { setInterviewStatus(conv.id, m.id, "ACCEPTED"); toast.success("Interview accepted"); }}>Accept</Button>
-                    <Button size="sm" variant="outline" onClick={() => { setInterviewStatus(conv.id, m.id, "RESCHEDULE_REQUESTED"); toast("Reschedule requested"); }}>Reschedule</Button>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        void setInterviewStatus(conv.id, m.id, "CONFIRMED").then(() =>
+                          toast.success("Interview confirmed"),
+                        );
+                      }}
+                    >
+                      Accept
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        void setInterviewStatus(conv.id, m.id, "DECLINED").then(() =>
+                          toast("Interview declined"),
+                        );
+                      }}
+                    >
+                      Decline
+                    </Button>
                   </div>
                 ) : (
-                  <p className="mt-3 text-sm font-medium text-primary">{m.interview.status === "ACCEPTED" ? "You accepted this interview" : m.interview.status === "DECLINED" ? "Declined" : "Reschedule requested"}</p>
+                  <p className="mt-3 text-sm font-medium text-primary">
+                    {m.interview.status === "CONFIRMED"
+                      ? "You confirmed this interview"
+                      : "Declined"}
+                  </p>
                 )}
                 <p className="mt-2 text-right text-[11px] text-muted-foreground">{m.time}</p>
               </div>
             ) : (
-              <div className={cn("max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm", m.from === "me" ? "rounded-br-md bg-bubble-out" : "rounded-bl-md border border-border bg-card")}>
+              <div
+                className={cn(
+                  "max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm",
+                  m.from === "me"
+                    ? "rounded-br-md bg-bubble-out"
+                    : "rounded-bl-md border border-border bg-card",
+                )}
+              >
                 <p className="whitespace-pre-wrap break-words">{m.text}</p>
                 <p className="mt-1 flex items-center justify-end gap-1 text-[11px] text-muted-foreground">
                   {m.time}
-                  {m.from === "me" && (m.read ? <CheckCheck className="size-3.5 text-primary" aria-label="Read" /> : <Check className="size-3.5" aria-label="Sent" />)}
+                  {m.from === "me" &&
+                    (m.read ? (
+                      <CheckCheck className="size-3.5 text-primary" aria-label="Read" />
+                    ) : (
+                      <Check className="size-3.5" aria-label="Sent" />
+                    ))}
                 </p>
               </div>
             )}
@@ -111,13 +232,39 @@ function MessagesPage() {
         ))}
         <div ref={endRef} />
       </div>
-      <form onSubmit={submit} className="flex shrink-0 items-center gap-2 border-t border-border bg-card px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5">
-        <button type="button" aria-label="Attach file" onClick={() => toast("Attachments", { description: "File sharing arrives with secure storage in the next stage." })} className="grid size-11 place-items-center rounded-lg text-muted-foreground hover:bg-muted"><Paperclip className="size-5" /></button>
+      <form
+        onSubmit={submit}
+        className="flex shrink-0 items-center gap-2 border-t border-border bg-card px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5"
+      >
+        <button
+          type="button"
+          aria-label="Attach file"
+          onClick={() =>
+            toast("Attachments coming soon", {
+              description: "Share portfolio or document links directly in chat or your Career ID.",
+            })
+          }
+          className="grid size-11 place-items-center rounded-lg text-muted-foreground hover:bg-muted"
+        >
+          <Paperclip className="size-5" />
+        </button>
         <label className="flex h-11 min-w-0 flex-1 items-center rounded-full border border-input bg-background px-4">
           <span className="sr-only">Message</span>
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a message…" className="min-w-0 flex-1 bg-transparent text-sm outline-hidden" />
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Type a message…"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-hidden"
+          />
         </label>
-        <button type="submit" aria-label="Send" disabled={!text.trim()} className="grid size-11 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"><Send className="size-5" /></button>
+        <button
+          type="submit"
+          aria-label="Send"
+          disabled={!text.trim()}
+          className="grid size-11 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
+        >
+          <Send className="size-5" />
+        </button>
       </form>
     </div>
   );
@@ -128,15 +275,29 @@ function MessagesPage() {
       {conv && <div className="lg:hidden">{thread}</div>}
       <div className={cn(conv && "hidden lg:block")}>
         <AppShell wide>
-          <div className="lg:hidden"><PageHeader title="Messages" back /></div>
+          <div className="lg:hidden">
+            <PageHeader title="Messages" back />
+          </div>
           <div className="lg:mt-6 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:overflow-hidden lg:rounded-xl lg:border lg:border-border">
             <div className="bg-card lg:border-r lg:border-border">
               <h1 className="hidden px-4 py-4 text-lg font-bold lg:block">Messages</h1>
               {list}
-              <p className="px-4 py-4 text-xs text-muted-foreground">Conversations open only after a proposal is accepted by both sides.</p>
-              <DemoNotice className="mx-4 mb-4" />
+              <p className="px-4 py-4 text-xs text-muted-foreground">
+                Conversations open only after a proposal is accepted by both sides.
+              </p>
+              {conversations.length === 0 && (
+                <div className="m-4 rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                  No conversations yet. Messages open once a proposal is accepted.
+                </div>
+              )}
             </div>
-            <div className="hidden lg:block">{thread ?? <div className="grid h-full min-h-[60dvh] place-items-center text-sm text-muted-foreground">Select a conversation</div>}</div>
+            <div className="hidden lg:block">
+              {thread ?? (
+                <div className="grid h-full min-h-[60dvh] place-items-center text-sm text-muted-foreground">
+                  Select a conversation
+                </div>
+              )}
+            </div>
           </div>
         </AppShell>
       </div>

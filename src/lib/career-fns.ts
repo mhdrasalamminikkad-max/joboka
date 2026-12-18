@@ -1,0 +1,1311 @@
+import { randomUUID } from "node:crypto";
+import { redirect } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import type {
+  JobokaCareerEntryRow,
+  JobokaCompanyRow,
+  JobokaConversationRow,
+  JobokaJobRow,
+  JobokaMessageRow,
+  JobokaNotificationRow,
+  JobokaProfileRow,
+  JobokaProposalRow,
+} from "./db.server";
+import type {
+  Company,
+  Conversation,
+  Job,
+  NotificationDto,
+  PipelineStage,
+  Proposal,
+} from "./joboka-types";
+
+export interface PublicEntryDto {
+  id: string;
+  category: string;
+  title: string;
+  organization: string;
+  period: string;
+  description: string;
+  link: string;
+  verified: boolean;
+}
+
+export interface PublicProfileDto {
+  career_id: string;
+  full_name: string;
+  headline: string;
+  city: string;
+  bio: string;
+  skills: string[];
+  languages: string[];
+  experience_years: number;
+  qualification: string;
+  availability: string | null;
+  avatar_url?: string;
+  expected_salary?: number | null;
+  email?: string;
+  entries: PublicEntryDto[];
+}
+
+export interface MarketplaceSnapshot {
+  companies: Company[];
+  jobs: Job[];
+}
+
+export interface WorkspaceSnapshot {
+  savedJobIds: string[];
+  proposals: Proposal[];
+  conversations: Conversation[];
+  notifications: NotificationDto[];
+}
+
+interface CompanyStats {
+  avgResponseHours: number | null;
+  responseRate: number | null;
+  activeVacanciesCount: number;
+}
+
+function isJobExpired(row: JobokaJobRow): boolean {
+  if (!row.is_active || row.approval_status === "expired") return true;
+  if (row.closing_date) {
+    return new Date(row.closing_date).getTime() < Date.now();
+  }
+  const reference = row.renewed_at ?? row.created_at;
+  const ageDays = (Date.now() - new Date(reference).getTime()) / 86_400_000;
+  return ageDays > 60;
+}
+
+function mapCompany(row: JobokaCompanyRow, stats?: CompanyStats): Company {
+  return {
+    id: row.id,
+    name: row.name,
+    industry: row.industry,
+    location: row.location,
+    verified: row.verified || row.verification_status === "verified",
+    verificationStatus: row.verification_status ?? (row.verified ? "verified" : "unverified"),
+    isFoundingEmployer: Boolean(row.is_founding_employer),
+    logo: row.logo,
+    about: row.about,
+    culture: row.culture ?? "",
+    benefits: row.benefits ?? [],
+    authorizedRecruiters: row.authorized_recruiters ?? [],
+    size: row.size,
+    website: row.website,
+    avgResponseHours: stats?.avgResponseHours ?? null,
+    responseRate: stats?.responseRate ?? null,
+    activeVacanciesCount: stats?.activeVacanciesCount ?? 0,
+  };
+}
+
+function mapJob(row: JobokaJobRow): Job {
+  const createdMs = new Date(row.created_at).getTime();
+  const days = Number.isFinite(createdMs)
+    ? Math.max(0, Math.floor((Date.now() - createdMs) / 86_400_000))
+    : 0;
+  return {
+    id: row.id,
+    title: row.title,
+    companyId: row.company_id,
+    location: row.location,
+    city: row.city,
+    salaryMin: row.salary_min,
+    salaryMax: row.salary_max,
+    type: row.type,
+    workMode: row.work_mode,
+    industry: row.industry,
+    experienceMin: row.experience_min,
+    experienceMax: row.experience_max,
+    postedDaysAgo: days,
+    elite: row.elite,
+    description: row.description,
+    responsibilities: row.responsibilities ?? [],
+    qualifications: row.qualifications ?? [],
+    requiredSkills: row.required_skills ?? [],
+    preferredSkills: row.preferred_skills ?? [],
+    mandatoryQualification: row.mandatory_qualification,
+    benefits: row.benefits ?? [],
+    vacanciesCount: row.vacancies_count ?? 1,
+    closingDate: row.closing_date ?? null,
+    hiringTimeline: row.hiring_timeline ?? "2–4 weeks",
+    workingConditions: row.working_conditions ?? "Standard full-time schedule",
+    isExpired: isJobExpired(row),
+  };
+}
+
+function formatRelativeWhen(value: Date | string): string {
+  const date = value instanceof Date ? value : new Date(value);
+  const diffMin = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60_000));
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return date.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+function formatClock(value: Date | string): string {
+  const date = value instanceof Date ? value : new Date(value);
+  return date.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+}
+
+async function computeCompanyStatsMap(
+  sql: ReturnType<typeof import("./db.server").getDb>,
+): Promise<Map<string, CompanyStats>> {
+  const [jobCounts, proposalStats] = await Promise.all([
+    sql<{ company_id: string; cnt: string }[]>`
+      select company_id, count(*)::text as cnt
+      from joboka.jobs
+      where is_active = true
+        and approval_status = 'approved'
+        and (closing_date is null or closing_date >= now())
+      group by company_id
+    `,
+    sql<{ company_id: string; total: string; responded: string; avg_hours: string | null }[]>`
+      select
+        company_id,
+        count(*)::text as total,
+        count(*) filter (where status <> 'PENDING')::text as responded,
+        round(
+          avg(extract(epoch from (updated_at - created_at)) / 3600)
+          filter (where status <> 'PENDING')
+        )::text as avg_hours
+      from joboka.proposals
+      where direction = 'sent'
+      group by company_id
+    `,
+  ]);
+
+  const map = new Map<string, CompanyStats>();
+  for (const jc of jobCounts) {
+    map.set(jc.company_id, {
+      activeVacanciesCount: Number(jc.cnt) || 0,
+      avgResponseHours: null,
+      responseRate: null,
+    });
+  }
+  for (const ps of proposalStats) {
+    const total = Number(ps.total) || 0;
+    const responded = Number(ps.responded) || 0;
+    const existing = map.get(ps.company_id) ?? {
+      activeVacanciesCount: 0,
+      avgResponseHours: null,
+      responseRate: null,
+    };
+    map.set(ps.company_id, {
+      ...existing,
+      responseRate: total > 0 ? Math.round((responded / total) * 100) : null,
+      avgResponseHours: ps.avg_hours !== null ? Math.max(1, Number(ps.avg_hours)) : null,
+    });
+  }
+  return map;
+}
+
+async function ensureProfileForClerkUser(
+  userId: string,
+  preferredAccountType?: "seeker" | "employer" | "both",
+): Promise<{ profile: JobokaProfileRow; email: string; imageUrl: string; isAdmin: boolean }> {
+  const [{ ensureJobokaSchema, generateCareerId, getDb }, { clerkClient }] = await Promise.all([
+    import("./db.server"),
+    import("@clerk/tanstack-react-start/server"),
+  ]);
+
+  await ensureJobokaSchema();
+  const sql = getDb();
+
+  let clerkEmail = "";
+  let clerkName = "";
+  let imageUrl = "";
+  let metadataAccountType: string | undefined;
+
+  try {
+    const user = await clerkClient().users.getUser(userId);
+    const primaryEmail =
+      user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId) ??
+      user.emailAddresses[0];
+    clerkEmail = primaryEmail?.emailAddress ?? "";
+    clerkName =
+      [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.username || "";
+    imageUrl = user.imageUrl ?? "";
+    const metaRole = user.unsafeMetadata?.["account_type"];
+    if (metaRole === "seeker" || metaRole === "employer" || metaRole === "both") {
+      metadataAccountType = metaRole;
+    }
+  } catch {
+    // Proceed cleanly even if Clerk user lookup is briefly unavailable
+  }
+
+  const existingRows = await sql<JobokaProfileRow[]>`
+    select * from joboka.profiles where user_id = ${userId} limit 1
+  `;
+
+  let profile = existingRows[0];
+  if (!profile) {
+    const accountType = preferredAccountType ?? metadataAccountType ?? "seeker";
+    const careerId = generateCareerId();
+    const inserted = await sql<JobokaProfileRow[]>`
+      insert into joboka.profiles (
+        user_id, career_id, email, full_name, account_type, avatar_url
+      ) values (
+        ${userId}, ${careerId}, ${clerkEmail}, ${clerkName.slice(0, 120)}, ${accountType}, ${imageUrl}
+      )
+      on conflict (user_id) do update set
+        email = case
+          when joboka.profiles.email = '' then excluded.email
+          else joboka.profiles.email
+        end,
+        avatar_url = case
+          when joboka.profiles.avatar_url = '' then excluded.avatar_url
+          else joboka.profiles.avatar_url
+        end
+      returning *
+    `;
+    profile = inserted[0];
+  } else {
+    if (preferredAccountType && profile.account_type !== preferredAccountType) {
+      const updated = await sql<JobokaProfileRow[]>`
+        update joboka.profiles
+        set account_type = ${preferredAccountType}, updated_at = now()
+        where user_id = ${userId}
+        returning *
+      `;
+      profile = updated[0] ?? profile;
+    }
+    if (imageUrl && !profile.avatar_url) {
+      await sql`
+        update joboka.profiles set avatar_url = ${imageUrl} where user_id = ${userId}
+      `;
+      profile = { ...profile, avatar_url: imageUrl };
+    }
+  }
+
+  if (!profile) {
+    throw new Error("Could not initialize profile.");
+  }
+
+  const roleRows = await sql<{ role: string }[]>`
+    select role from joboka.user_roles where user_id = ${userId} and role = 'admin' limit 1
+  `;
+
+  return {
+    profile,
+    email: clerkEmail || profile.email,
+    imageUrl: profile.avatar_url || imageUrl,
+    isAdmin: roleRows.length > 0,
+  };
+}
+
+export const getClerkPublicConfigFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { resolveClerkPublishableKey, resolveClerkSecretKey } = await import("./clerk-env.server");
+  return {
+    publishableKey: resolveClerkPublishableKey(),
+    clerkEnabled: Boolean(resolveClerkPublishableKey() && resolveClerkSecretKey()),
+  };
+});
+
+export const requireClerkAuthFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { auth } = await import("@clerk/tanstack-react-start/server");
+  const { isAuthenticated, userId } = await auth();
+  if (!isAuthenticated || !userId) {
+    throw redirect({ to: "/login" });
+  }
+  return { userId };
+});
+
+export const getSessionDataFn = createServerFn({ method: "GET" }).handler(async () => {
+  const [{ resolveClerkSecretKey }, { auth }] = await Promise.all([
+    import("./clerk-env.server"),
+    import("@clerk/tanstack-react-start/server"),
+  ]);
+  if (!resolveClerkSecretKey()) {
+    return null;
+  }
+  const { isAuthenticated, userId } = await auth();
+  if (!isAuthenticated || !userId) {
+    return null;
+  }
+  const { profile, email, imageUrl, isAdmin } = await ensureProfileForClerkUser(userId);
+  return {
+    userId,
+    email,
+    imageUrl,
+    profile,
+    isAdmin,
+  };
+});
+
+export const syncPendingRoleFn = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      accountType: z.enum(["seeker", "employer", "both"]),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const { auth } = await import("@clerk/tanstack-react-start/server");
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      throw new Error("Unauthorized");
+    }
+    const { profile } = await ensureProfileForClerkUser(userId, data.accountType);
+    return profile;
+  });
+
+export const getProfileBundleFn = createServerFn({ method: "GET" }).handler(async () => {
+  const [{ auth }, { getDb }] = await Promise.all([
+    import("@clerk/tanstack-react-start/server"),
+    import("./db.server"),
+  ]);
+  const { isAuthenticated, userId } = await auth();
+  if (!isAuthenticated || !userId) {
+    throw redirect({ to: "/login" });
+  }
+  const { profile, email, imageUrl, isAdmin } = await ensureProfileForClerkUser(userId);
+  const sql = getDb();
+  const entries = await sql<JobokaCareerEntryRow[]>`
+    select * from joboka.career_entries
+    where user_id = ${userId}
+    order by created_at desc
+  `;
+  return { profile, entries, email, imageUrl, isAdmin };
+});
+
+const profileUpdateSchema = z.object({
+  full_name: z.string().trim().min(2).max(120).optional(),
+  headline: z.string().trim().max(160).optional(),
+  city: z.string().trim().max(80).optional(),
+  bio: z.string().trim().max(1500).optional(),
+  qualification: z.string().trim().max(80).optional(),
+  experience_years: z.number().int().min(0).max(60).optional(),
+  skills: z.array(z.string().trim().max(60)).max(30).optional(),
+  languages: z.array(z.string().trim().max(60)).max(30).optional(),
+  expected_salary: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  preferred_cities: z.array(z.string().trim().max(60)).max(30).optional(),
+  preferred_industries: z.array(z.string().trim().max(60)).max(30).optional(),
+  work_modes: z
+    .array(z.enum(["On-site", "Hybrid", "Remote"]))
+    .max(3)
+    .optional(),
+  account_type: z.enum(["seeker", "employer", "both"]).optional(),
+  availability_mode: z.enum(["active", "open", "private", "not_interested"]).optional(),
+  is_public: z.boolean().optional(),
+  avatar_url: z
+    .string()
+    .trim()
+    .max(400)
+    .refine((v) => !v || /^https:\/\/\S+\.\S+$/.test(v), "Photo URL must start with https://")
+    .optional(),
+  privacy_show_photo: z.boolean().optional(),
+  privacy_show_salary: z.boolean().optional(),
+  privacy_show_email: z.boolean().optional(),
+  autopilot_enabled: z.boolean().optional(),
+  autopilot_notifications: z.boolean().optional(),
+  desired_role: z.string().trim().max(120).optional(),
+  company_characteristics: z.array(z.string().trim().max(60)).max(20).optional(),
+  career_goals: z.string().trim().max(600).optional(),
+  required_benefits: z.array(z.string().trim().max(60)).max(20).optional(),
+  min_acceptable_salary: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  excluded_employers: z.array(z.string().trim().max(120)).max(30).optional(),
+  notify_proposals: z.boolean().optional(),
+  notify_messages: z.boolean().optional(),
+  consent_marketing: z.boolean().optional(),
+});
+
+export const updateProfileFn = createServerFn({ method: "POST" })
+  .inputValidator(profileUpdateSchema)
+  .handler(async ({ data }) => {
+    const [{ auth }, { getDb }, { enforceRateLimit }] = await Promise.all([
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+      import("./rate-limit.server"),
+    ]);
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      throw new Error("Unauthorized");
+    }
+    enforceRateLimit(userId, "update_profile", 30, 60_000);
+    const { profile: current } = await ensureProfileForClerkUser(userId);
+    const sql = getDb();
+
+    const rows = await sql<JobokaProfileRow[]>`
+      update joboka.profiles
+      set
+        full_name = ${data.full_name ?? current.full_name},
+        headline = ${data.headline ?? current.headline},
+        city = ${data.city ?? current.city},
+        bio = ${data.bio ?? current.bio},
+        qualification = ${data.qualification ?? current.qualification},
+        experience_years = ${data.experience_years ?? current.experience_years},
+        skills = ${data.skills ?? current.skills},
+        languages = ${data.languages ?? current.languages},
+        expected_salary = ${
+          data.expected_salary !== undefined ? data.expected_salary : current.expected_salary
+        },
+        preferred_cities = ${data.preferred_cities ?? current.preferred_cities},
+        preferred_industries = ${data.preferred_industries ?? current.preferred_industries},
+        work_modes = ${data.work_modes ?? current.work_modes},
+        account_type = ${data.account_type ?? current.account_type},
+        availability_mode = ${data.availability_mode ?? current.availability_mode},
+        is_public = ${data.is_public ?? current.is_public},
+        avatar_url = ${data.avatar_url ?? current.avatar_url},
+        privacy_show_photo = ${data.privacy_show_photo ?? current.privacy_show_photo},
+        privacy_show_salary = ${data.privacy_show_salary ?? current.privacy_show_salary},
+        privacy_show_email = ${data.privacy_show_email ?? current.privacy_show_email},
+        autopilot_enabled = ${data.autopilot_enabled ?? current.autopilot_enabled},
+        autopilot_notifications = ${data.autopilot_notifications ?? current.autopilot_notifications},
+        desired_role = ${data.desired_role ?? current.desired_role},
+        company_characteristics = ${data.company_characteristics ?? current.company_characteristics},
+        career_goals = ${data.career_goals ?? current.career_goals},
+        required_benefits = ${data.required_benefits ?? current.required_benefits},
+        min_acceptable_salary = ${
+          data.min_acceptable_salary !== undefined
+            ? data.min_acceptable_salary
+            : current.min_acceptable_salary
+        },
+        excluded_employers = ${data.excluded_employers ?? current.excluded_employers},
+        notify_proposals = ${data.notify_proposals ?? current.notify_proposals},
+        notify_messages = ${data.notify_messages ?? current.notify_messages},
+        consent_marketing = ${data.consent_marketing ?? current.consent_marketing},
+        updated_at = now()
+      where user_id = ${userId}
+      returning *
+    `;
+
+    return rows[0] ?? current;
+  });
+
+const addEntrySchema = z.object({
+  category: z.enum([
+    "education",
+    "experience",
+    "certification",
+    "achievement",
+    "project",
+    "portfolio",
+    "recommendation",
+    "milestone",
+  ]),
+  title: z.string().trim().min(1).max(160),
+  organization: z.string().trim().max(160),
+  period: z.string().trim().max(60),
+  description: z.string().trim().max(1000),
+  link: z
+    .string()
+    .trim()
+    .max(300)
+    .refine((v) => !v || /^https:\/\/\S+\.\S+$/.test(v), "Links must start with https://"),
+});
+
+export const addCareerEntryFn = createServerFn({ method: "POST" })
+  .inputValidator(addEntrySchema)
+  .handler(async ({ data }) => {
+    const [{ auth }, { getDb }, { enforceRateLimit }] = await Promise.all([
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+      import("./rate-limit.server"),
+    ]);
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      throw new Error("Unauthorized");
+    }
+    enforceRateLimit(userId, "add_entry", 20, 60_000);
+    await ensureProfileForClerkUser(userId);
+    const sql = getDb();
+
+    const rows = await sql<JobokaCareerEntryRow[]>`
+      insert into joboka.career_entries (
+        user_id, category, title, organization, period, description, link
+      ) values (
+        ${userId}, ${data.category}, ${data.title}, ${data.organization},
+        ${data.period}, ${data.description}, ${data.link}
+      )
+      returning *
+    `;
+    return rows[0];
+  });
+
+export const mutateCareerEntryFn = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      id: z.string().uuid(),
+      op: z.enum(["delete", "request", "cancel"]),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const [{ auth }, { ensureJobokaSchema, getDb }] = await Promise.all([
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+    ]);
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      throw new Error("Unauthorized");
+    }
+    await ensureJobokaSchema();
+    const sql = getDb();
+
+    if (data.op === "delete") {
+      await sql`
+        delete from joboka.career_entries
+        where id = ${data.id} and user_id = ${userId}
+      `;
+      return { ok: true };
+    }
+
+    const nextStatus = data.op === "request" ? "pending" : "self_declared";
+    await sql`
+      update joboka.career_entries
+      set verification_status = ${nextStatus}
+      where id = ${data.id} and user_id = ${userId}
+    `;
+    return { ok: true };
+  });
+
+export const exportMyDataFn = createServerFn({ method: "GET" }).handler(async () => {
+  const [{ auth }, { ensureJobokaSchema, getDb }] = await Promise.all([
+    import("@clerk/tanstack-react-start/server"),
+    import("./db.server"),
+  ]);
+  const { isAuthenticated, userId } = await auth();
+  if (!isAuthenticated || !userId) {
+    throw new Error("Unauthorized");
+  }
+  await ensureJobokaSchema();
+  const sql = getDb();
+
+  const [profiles, entries, saved, proposals, feedPosts] = await Promise.all([
+    sql<JobokaProfileRow[]>`select * from joboka.profiles where user_id = ${userId}`,
+    sql<JobokaCareerEntryRow[]>`select * from joboka.career_entries where user_id = ${userId}`,
+    sql<{ job_id: string; created_at: string }[]>`
+      select job_id, created_at from joboka.saved_jobs where user_id = ${userId}
+    `,
+    sql<JobokaProposalRow[]>`
+      select * from joboka.proposals
+      where candidate_user_id = ${userId} or employer_user_id = ${userId}
+    `,
+    sql`select * from joboka.feed_posts where author_user_id = ${userId}`,
+  ]);
+
+  return {
+    exportedAt: new Date().toISOString(),
+    profile: profiles[0] ?? null,
+    careerEntries: entries,
+    savedJobs: saved,
+    proposals,
+    feedPosts,
+  };
+});
+
+export const deleteMyAccountFn = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ confirmText: z.literal("DELETE") }))
+  .handler(async () => {
+    const [{ auth }, { ensureJobokaSchema, getDb }] = await Promise.all([
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+    ]);
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      throw new Error("Unauthorized");
+    }
+    await ensureJobokaSchema();
+    const sql = getDb();
+
+    await sql`delete from joboka.saved_jobs where user_id = ${userId}`;
+    await sql`delete from joboka.profiles where user_id = ${userId}`;
+    return { deleted: true };
+  });
+
+export const listMarketplaceFn = createServerFn({ method: "GET" }).handler(
+  async (): Promise<MarketplaceSnapshot> => {
+    const { ensureJobokaSchema, getDb } = await import("./db.server");
+    await ensureJobokaSchema();
+    const sql = getDb();
+    const [companyRows, jobRows, statsMap] = await Promise.all([
+      sql<JobokaCompanyRow[]>`
+        select * from joboka.companies
+        where account_status = 'active'
+        order by created_at desc
+      `,
+      sql<JobokaJobRow[]>`
+        select j.*
+        from joboka.jobs j
+        join joboka.companies c on c.id = j.company_id
+        where j.is_active = true
+          and j.approval_status = 'approved'
+          and c.account_status = 'active'
+        order by j.created_at desc
+      `,
+      computeCompanyStatsMap(sql),
+    ]);
+
+    return {
+      companies: companyRows.map((c) => mapCompany(c, statsMap.get(c.id))),
+      jobs: jobRows.map(mapJob).filter((j) => !j.isExpired),
+    };
+  },
+);
+
+export const getJobDetailFn = createServerFn({ method: "GET" })
+  .inputValidator(z.object({ jobId: z.string().trim().min(1).max(120) }))
+  .handler(async ({ data }): Promise<{ job: Job; company: Company } | null> => {
+    const { ensureJobokaSchema, getDb } = await import("./db.server");
+    await ensureJobokaSchema();
+    const sql = getDb();
+    const jobRows = await sql<JobokaJobRow[]>`
+      select * from joboka.jobs where id = ${data.jobId} limit 1
+    `;
+    const jobRow = jobRows[0];
+    if (!jobRow) return null;
+    const [companyRows, statsMap] = await Promise.all([
+      sql<JobokaCompanyRow[]>`
+        select * from joboka.companies where id = ${jobRow.company_id} limit 1
+      `,
+      computeCompanyStatsMap(sql),
+    ]);
+    const companyRow = companyRows[0];
+    if (!companyRow) return null;
+    return {
+      job: mapJob(jobRow),
+      company: mapCompany(companyRow, statsMap.get(companyRow.id)),
+    };
+  });
+
+export const getCompanyDetailFn = createServerFn({ method: "GET" })
+  .inputValidator(z.object({ companyId: z.string().trim().min(1).max(120) }))
+  .handler(async ({ data }): Promise<{ company: Company; jobs: Job[] } | null> => {
+    const { ensureJobokaSchema, getDb } = await import("./db.server");
+    await ensureJobokaSchema();
+    const sql = getDb();
+    const [companyRows, statsMap] = await Promise.all([
+      sql<JobokaCompanyRow[]>`
+        select * from joboka.companies where id = ${data.companyId} limit 1
+      `,
+      computeCompanyStatsMap(sql),
+    ]);
+    const companyRow = companyRows[0];
+    if (!companyRow) return null;
+    const jobRows = await sql<JobokaJobRow[]>`
+      select * from joboka.jobs
+      where company_id = ${companyRow.id} and is_active = true
+      order by created_at desc
+    `;
+    return {
+      company: mapCompany(companyRow, statsMap.get(companyRow.id)),
+      jobs: jobRows.map(mapJob),
+    };
+  });
+
+const createJobSchema = z.object({
+  companyName: z.string().trim().min(2).max(160),
+  companyIndustry: z.string().trim().min(2).max(80),
+  companyLocation: z.string().trim().min(2).max(120),
+  companyAbout: z.string().trim().max(1000),
+  companyCulture: z.string().trim().max(800).optional(),
+  companySize: z.string().trim().max(60),
+  companyWebsite: z.string().trim().max(200),
+  registrationNumber: z.string().trim().max(120).optional(),
+  authorizedRecruiters: z.array(z.string().trim().max(120)).max(10).optional(),
+  title: z.string().trim().min(2).max(160),
+  city: z.string().trim().min(2).max(80),
+  salaryMin: z.number().int().min(1000).max(10_000_000),
+  salaryMax: z.number().int().min(1000).max(10_000_000),
+  type: z.enum(["Full-time", "Part-time", "Contract", "Internship"]),
+  workMode: z.enum(["On-site", "Hybrid", "Remote"]),
+  experienceMin: z.number().int().min(0).max(40),
+  experienceMax: z.number().int().min(0).max(50),
+  description: z.string().trim().min(10).max(2000),
+  mandatoryQualification: z.string().trim().max(80),
+  requiredSkills: z.array(z.string().trim().max(60)).max(20),
+  benefits: z.array(z.string().trim().max(80)).max(20).optional(),
+  vacanciesCount: z.number().int().min(1).max(500).optional(),
+  closingDate: z.string().trim().max(40).optional(),
+  hiringTimeline: z.string().trim().max(80).optional(),
+  workingConditions: z.string().trim().max(240).optional(),
+  elite: z.boolean().optional(),
+  directEmployerConfirmed: z.boolean().optional(),
+});
+
+export const createEmployerJobFn = createServerFn({ method: "POST" })
+  .inputValidator(createJobSchema)
+  .handler(async ({ data }) => {
+    const [{ auth }, { getDb }, { enforceRateLimit }] = await Promise.all([
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+      import("./rate-limit.server"),
+    ]);
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      throw new Error("Sign in required to publish a vacancy.");
+    }
+    enforceRateLimit(userId, "create_job", 10, 60_000);
+    await ensureProfileForClerkUser(userId);
+    const sql = getDb();
+
+    const slugBase = data.companyName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 32);
+    const existingCompany = await sql<JobokaCompanyRow[]>`
+      select * from joboka.companies
+      where owner_user_id = ${userId} and lower(name) = ${data.companyName.toLowerCase()}
+      limit 1
+    `;
+
+    let companyId = existingCompany[0]?.id;
+    if (!companyId) {
+      companyId = `${slugBase || "company"}-${randomUUID().slice(0, 6)}`;
+      await sql`
+        insert into joboka.companies (
+          id, owner_user_id, name, industry, location, verified, verification_status,
+          registration_number, logo, about, culture, benefits, authorized_recruiters,
+          size, website
+        ) values (
+          ${companyId}, ${userId}, ${data.companyName}, ${data.companyIndustry},
+          ${data.companyLocation}, ${false}, ${data.registrationNumber ? "pending" : "unverified"},
+          ${data.registrationNumber ?? ""}, ${"sunrise"}, ${data.companyAbout},
+          ${data.companyCulture ?? ""}, ${data.benefits ?? []}, ${data.authorizedRecruiters ?? []},
+          ${data.companySize}, ${data.companyWebsite}
+        )
+      `;
+    } else if (existingCompany[0]?.account_status === "restricted") {
+      throw new Error("Your company account is currently restricted pending review.");
+    }
+
+    const jobSlug = data.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 36);
+    const jobId = `${jobSlug || "job"}-${randomUUID().slice(0, 6)}`;
+    const minSal = Math.min(data.salaryMin, data.salaryMax);
+    const maxSal = Math.max(data.salaryMin, data.salaryMax);
+    const minExp = Math.min(data.experienceMin, data.experienceMax);
+    const maxExp = Math.max(data.experienceMin, data.experienceMax);
+    const closingIso =
+      data.closingDate && !Number.isNaN(Date.parse(data.closingDate))
+        ? new Date(data.closingDate).toISOString()
+        : null;
+
+    await sql`
+      insert into joboka.jobs (
+        id, company_id, owner_user_id, title, location, city,
+        salary_min, salary_max, type, work_mode, industry,
+        experience_min, experience_max, elite, description,
+        required_skills, mandatory_qualification, benefits,
+        vacancies_count, closing_date, hiring_timeline, working_conditions,
+        is_active, approval_status
+      ) values (
+        ${jobId}, ${companyId}, ${userId}, ${data.title},
+        ${`${data.city}, Kerala`}, ${data.city},
+        ${minSal}, ${maxSal}, ${data.type}, ${data.workMode}, ${data.companyIndustry},
+        ${minExp}, ${maxExp}, ${Boolean(data.elite)}, ${data.description},
+        ${data.requiredSkills}, ${data.mandatoryQualification}, ${data.benefits ?? []},
+        ${data.vacanciesCount ?? 1}, ${closingIso}, ${data.hiringTimeline ?? "2–4 weeks"},
+        ${data.workingConditions ?? "Standard full-time schedule"},
+        ${true}, ${"approved"}
+      )
+    `;
+
+    return { jobId, companyId };
+  });
+
+export const getWorkspaceStateFn = createServerFn({ method: "GET" }).handler(
+  async (): Promise<WorkspaceSnapshot> => {
+    const [{ resolveClerkSecretKey }, { auth }, { ensureJobokaSchema, getDb }] = await Promise.all([
+      import("./clerk-env.server"),
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+    ]);
+    if (!resolveClerkSecretKey()) {
+      return { savedJobIds: [], proposals: [], conversations: [], notifications: [] };
+    }
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      return { savedJobIds: [], proposals: [], conversations: [], notifications: [] };
+    }
+    await ensureJobokaSchema();
+    const sql = getDb();
+
+    const [savedRows, proposalRows, convRows, notificationRows] = await Promise.all([
+      sql<{ job_id: string }[]>`
+        select job_id from joboka.saved_jobs where user_id = ${userId}
+      `,
+      sql<(JobokaProposalRow & { candidate_name?: string; candidate_career_id?: string })[]>`
+        select p.*, pr.full_name as candidate_name, pr.career_id as candidate_career_id
+        from joboka.proposals p
+        left join joboka.profiles pr on pr.user_id = p.candidate_user_id
+        where p.candidate_user_id = ${userId} or p.employer_user_id = ${userId}
+        order by p.created_at desc
+      `,
+      sql<JobokaConversationRow[]>`
+        select * from joboka.conversations
+        where candidate_user_id = ${userId} or employer_user_id = ${userId}
+        order by created_at desc
+      `,
+      sql<JobokaNotificationRow[]>`
+        select * from joboka.user_notifications
+        where user_id = ${userId}
+        order by created_at desc
+        limit 25
+      `,
+    ]);
+
+    const convIds = convRows.map((c) => c.id);
+    const messageRows =
+      convIds.length > 0
+        ? await sql<JobokaMessageRow[]>`
+            select * from joboka.messages
+            where conversation_id = any(${convIds}::uuid[])
+            order by created_at asc
+          `
+        : [];
+
+    const msgByConv = new Map<string, JobokaMessageRow[]>();
+    for (const m of messageRows) {
+      const list = msgByConv.get(m.conversation_id) ?? [];
+      list.push(m);
+      msgByConv.set(m.conversation_id, list);
+    }
+
+    return {
+      savedJobIds: savedRows.map((r) => r.job_id),
+      proposals: proposalRows.map((p) => {
+        const direction =
+          p.candidate_user_id === userId && !p.invited_by_employer
+            ? "sent"
+            : p.candidate_user_id === userId && p.invited_by_employer
+              ? "received"
+              : "received";
+        return {
+          id: p.id,
+          jobId: p.job_id,
+          companyId: p.company_id,
+          direction,
+          role: p.role,
+          salary: p.salary,
+          status: p.status,
+          pipelineStage: (p.pipeline_stage as PipelineStage) ?? "submitted",
+          offerDetails: p.offer_details ?? null,
+          employerViewedAt: p.employer_viewed_at ?? null,
+          when: formatRelativeWhen(p.created_at),
+          message: p.message,
+          ...(p.candidate_name ? { candidateName: p.candidate_name } : {}),
+          ...(p.candidate_career_id ? { candidateCareerId: p.candidate_career_id } : {}),
+        };
+      }),
+      conversations: convRows.map((c) => ({
+        id: c.id,
+        companyId: c.company_id,
+        messages: (msgByConv.get(c.id) ?? []).map((m) => ({
+          id: m.id,
+          from: m.sender_user_id === userId ? "me" : "them",
+          text: m.text,
+          time: formatClock(m.created_at),
+          read: m.read,
+          ...(m.interview ? { interview: m.interview } : {}),
+        })),
+      })),
+      notifications: notificationRows.map((n) => ({
+        id: n.id,
+        kind: n.kind,
+        title: n.title,
+        body: n.body,
+        link: n.link,
+        read: n.read,
+        createdAt: formatRelativeWhen(n.created_at),
+      })),
+    };
+  },
+);
+
+export const markNotificationsReadFn = createServerFn({ method: "POST" }).handler(async () => {
+  const [{ auth }, { ensureJobokaSchema, getDb }] = await Promise.all([
+    import("@clerk/tanstack-react-start/server"),
+    import("./db.server"),
+  ]);
+  const { isAuthenticated, userId } = await auth();
+  if (!isAuthenticated || !userId) throw new Error("Unauthorized");
+  await ensureJobokaSchema();
+  const sql = getDb();
+  await sql`update joboka.user_notifications set read = true where user_id = ${userId}`;
+  return { ok: true };
+});
+
+export const toggleSavedJobFn = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ jobId: z.string().trim().min(1).max(120) }))
+  .handler(async ({ data }) => {
+    const [{ auth }, { ensureJobokaSchema, getDb }] = await Promise.all([
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+    ]);
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      throw new Error("Sign in to save jobs.");
+    }
+    await ensureJobokaSchema();
+    const sql = getDb();
+
+    const existing = await sql<{ job_id: string }[]>`
+      select job_id from joboka.saved_jobs
+      where user_id = ${userId} and job_id = ${data.jobId}
+      limit 1
+    `;
+    if (existing.length > 0) {
+      await sql`
+        delete from joboka.saved_jobs
+        where user_id = ${userId} and job_id = ${data.jobId}
+      `;
+      return { saved: false };
+    }
+    await sql`
+      insert into joboka.saved_jobs (user_id, job_id)
+      values (${userId}, ${data.jobId})
+      on conflict do nothing
+    `;
+    return { saved: true };
+  });
+
+export const sendProposalFn = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      jobId: z.string().trim().min(1).max(120),
+      companyId: z.string().trim().min(1).max(120),
+      role: z.string().trim().min(1).max(160),
+      salary: z.string().trim().min(1).max(120),
+      message: z.string().trim().min(20).max(1000),
+      availability: z.string().trim().max(60),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const [{ auth }, { ensureJobokaSchema, getDb }, { enforceRateLimit }] = await Promise.all([
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+      import("./rate-limit.server"),
+    ]);
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      return { ok: false as const, reason: "Please sign in to send a proposal." };
+    }
+    enforceRateLimit(userId, "send_proposal", 15, 60_000);
+    await ensureJobokaSchema();
+    const sql = getDb();
+
+    const existing = await sql<{ id: string }[]>`
+      select id from joboka.proposals
+      where candidate_user_id = ${userId}
+        and job_id = ${data.jobId}
+        and direction = 'sent'
+        and status = 'PENDING'
+      limit 1
+    `;
+    if (existing.length > 0) {
+      return {
+        ok: false as const,
+        reason: "You already have a pending proposal for this vacancy.",
+      };
+    }
+
+    const companyRows = await sql<{ owner_user_id: string }[]>`
+      select owner_user_id from joboka.companies where id = ${data.companyId} limit 1
+    `;
+    const employerUserId = companyRows[0]?.owner_user_id ?? "";
+
+    await sql`
+      insert into joboka.proposals (
+        job_id, company_id, candidate_user_id, employer_user_id,
+        direction, role, salary, status, pipeline_stage, message, availability
+      ) values (
+        ${data.jobId}, ${data.companyId}, ${userId}, ${employerUserId},
+        ${"sent"}, ${data.role}, ${data.salary}, ${"PENDING"}, ${"submitted"},
+        ${data.message}, ${data.availability}
+      )
+    `;
+
+    if (employerUserId && employerUserId !== userId) {
+      await sql`
+        insert into joboka.user_notifications (user_id, kind, title, body, link)
+        values (
+          ${employerUserId},
+          'proposal',
+          'New candidate proposal',
+          ${`Received proposal for ${data.role}`},
+          '/employer'
+        )
+      `;
+    }
+
+    return { ok: true as const };
+  });
+
+export const updateProposalStatusFn = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      id: z.string().uuid(),
+      status: z.enum(["ACCEPTED", "DECLINED", "WITHDRAWN"]),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const [{ auth }, { ensureJobokaSchema, getDb }] = await Promise.all([
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+    ]);
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      throw new Error("Unauthorized");
+    }
+    await ensureJobokaSchema();
+    const sql = getDb();
+
+    const nextStage: PipelineStage = data.status === "ACCEPTED" ? "shortlisted" : "not_selected";
+
+    const rows = await sql<JobokaProposalRow[]>`
+      update joboka.proposals
+      set
+        status = ${data.status},
+        pipeline_stage = ${nextStage},
+        employer_viewed_at = coalesce(employer_viewed_at, now()),
+        updated_at = now()
+      where id = ${data.id}
+        and status = 'PENDING'
+        and (candidate_user_id = ${userId} or employer_user_id = ${userId})
+      returning *
+    `;
+    const updated = rows[0];
+    if (updated && data.status === "ACCEPTED") {
+      const existingConv = await sql<{ id: string }[]>`
+        select id from joboka.conversations
+        where company_id = ${updated.company_id}
+          and candidate_user_id = ${updated.candidate_user_id}
+        limit 1
+      `;
+      if (existingConv.length === 0) {
+        await sql`
+          insert into joboka.conversations (
+            company_id, candidate_user_id, employer_user_id, proposal_id
+          ) values (
+            ${updated.company_id}, ${updated.candidate_user_id},
+            ${updated.employer_user_id}, ${updated.id}
+          )
+        `;
+      }
+      const otherUser =
+        updated.candidate_user_id === userId ? updated.employer_user_id : updated.candidate_user_id;
+      if (otherUser) {
+        await sql`
+          insert into joboka.user_notifications (user_id, kind, title, body, link)
+          values (
+            ${otherUser},
+            'match',
+            'Proposal accepted — match unlocked',
+            ${`Private messaging is now unlocked for ${updated.role}.`},
+            '/messages'
+          )
+        `;
+      }
+    }
+    return { ok: true };
+  });
+
+export const sendChatMessageFn = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      conversationId: z.string().uuid(),
+      text: z.string().trim().min(1).max(2000),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const [{ auth }, { ensureJobokaSchema, getDb }, { enforceRateLimit }] = await Promise.all([
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+      import("./rate-limit.server"),
+    ]);
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      throw new Error("Unauthorized");
+    }
+    enforceRateLimit(userId, "send_message", 40, 60_000);
+    await ensureJobokaSchema();
+    const sql = getDb();
+
+    const convs = await sql<JobokaConversationRow[]>`
+      select * from joboka.conversations
+      where id = ${data.conversationId}
+        and (candidate_user_id = ${userId} or employer_user_id = ${userId})
+      limit 1
+    `;
+    const conv = convs[0];
+    if (!conv) {
+      throw new Error("Conversation not found");
+    }
+
+    await sql`
+      insert into joboka.messages (
+        conversation_id, sender_user_id, sender_role, text, read
+      ) values (
+        ${data.conversationId}, ${userId}, ${"me"}, ${data.text}, ${false}
+      )
+    `;
+
+    const recipientId =
+      conv.candidate_user_id === userId ? conv.employer_user_id : conv.candidate_user_id;
+    if (recipientId && recipientId !== userId) {
+      await sql`
+        insert into joboka.user_notifications (user_id, kind, title, body, link)
+        values (
+          ${recipientId},
+          'message',
+          'New private message',
+          ${data.text.slice(0, 100)},
+          ${`/messages?c=${conv.id}`}
+        )
+      `;
+    }
+    return { ok: true };
+  });
+
+export const updateInterviewStatusFn = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      conversationId: z.string().uuid(),
+      messageId: z.string().uuid(),
+      status: z.enum(["PENDING", "CONFIRMED", "DECLINED"]),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const [{ auth }, { ensureJobokaSchema, getDb }] = await Promise.all([
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+    ]);
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      throw new Error("Unauthorized");
+    }
+    await ensureJobokaSchema();
+    const sql = getDb();
+
+    const convs = await sql<JobokaConversationRow[]>`
+      select * from joboka.conversations
+      where id = ${data.conversationId}
+        and (candidate_user_id = ${userId} or employer_user_id = ${userId})
+      limit 1
+    `;
+    if (convs.length === 0) {
+      throw new Error("Conversation not found");
+    }
+
+    await sql`
+      update joboka.messages
+      set interview = jsonb_set(interview, '{status}', ${JSON.stringify(data.status)}::jsonb)
+      where id = ${data.messageId}
+        and conversation_id = ${data.conversationId}
+        and interview is not null
+    `;
+    return { ok: true };
+  });
+
+export const getPublicCareerProfileFn = createServerFn({ method: "GET" })
+  .inputValidator(z.object({ careerId: z.string().trim().min(1).max(60) }))
+  .handler(async ({ data }): Promise<PublicProfileDto | null> => {
+    const { ensureJobokaSchema, getDb } = await import("./db.server");
+    await ensureJobokaSchema();
+    const sql = getDb();
+    const normalized = data.careerId.toUpperCase();
+
+    const profiles = await sql<JobokaProfileRow[]>`
+      select * from joboka.profiles
+      where upper(career_id) = ${normalized}
+        and is_public = true
+        and account_status = 'active'
+      limit 1
+    `;
+    const p = profiles[0];
+    if (p) {
+      const entries = await sql<JobokaCareerEntryRow[]>`
+        select * from joboka.career_entries
+        where user_id = ${p.user_id}
+        order by created_at desc
+      `;
+      return {
+        career_id: p.career_id,
+        full_name: p.full_name,
+        headline: p.headline,
+        city: p.city,
+        bio: p.bio,
+        skills: p.skills,
+        languages: p.languages,
+        experience_years: p.experience_years,
+        qualification: p.qualification,
+        availability:
+          p.availability_mode === "active" || p.availability_mode === "open"
+            ? p.availability_mode
+            : null,
+        ...(p.privacy_show_photo && p.avatar_url ? { avatar_url: p.avatar_url } : {}),
+        ...(p.privacy_show_salary && p.expected_salary !== null
+          ? { expected_salary: p.expected_salary }
+          : {}),
+        ...(p.privacy_show_email && p.email ? { email: p.email } : {}),
+        entries: entries.map((e) => ({
+          id: e.id,
+          category: e.category,
+          title: e.title,
+          organization: e.organization,
+          period: e.period,
+          description: e.description,
+          link: e.link,
+          verified: e.verification_status === "verified",
+        })),
+      };
+    }
+
+    try {
+      const legacy = await sql<{ result: PublicProfileDto | null }[]>`
+        select public.get_public_career_profile(${normalized}) as result
+      `;
+      return legacy[0]?.result ?? null;
+    } catch {
+      return null;
+    }
+  });
+
+const reportSchema = z.object({
+  target_type: z.enum(["vacancy", "company", "user", "message"]),
+  target_ref: z.string().trim().min(1).max(120),
+  target_label: z.string().trim().max(200),
+  reason: z.enum([
+    "agent",
+    "payment",
+    "fake_vacancy",
+    "impersonation",
+    "misleading_salary",
+    "fake_company",
+    "data_misuse",
+    "other",
+  ]),
+  details: z.string().trim().min(10).max(2000),
+});
+
+export const submitFraudReportFn = createServerFn({ method: "POST" })
+  .inputValidator(reportSchema)
+  .handler(async ({ data }) => {
+    const [{ auth }, { getDb }, { enforceRateLimit }] = await Promise.all([
+      import("@clerk/tanstack-react-start/server"),
+      import("./db.server"),
+      import("./rate-limit.server"),
+    ]);
+    const { isAuthenticated, userId } = await auth();
+    if (!isAuthenticated || !userId) {
+      throw new Error("Unauthorized");
+    }
+    enforceRateLimit(userId, "submit_report", 10, 60_000);
+    await ensureProfileForClerkUser(userId);
+    const sql = getDb();
+
+    await sql`
+      insert into joboka.fraud_reports (
+        reporter_id, target_type, target_ref, target_label, reason, details
+      ) values (
+        ${userId}, ${data.target_type}, ${data.target_ref},
+        ${data.target_label}, ${data.reason}, ${data.details}
+      )
+    `;
+    return { ok: true };
+  });

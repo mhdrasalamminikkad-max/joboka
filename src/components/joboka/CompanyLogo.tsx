@@ -1,10 +1,15 @@
 import { cn } from "@/lib/utils";
-import type { LogoVariant } from "@/lib/demo-data";
+import type { LogoVariant } from "@/lib/joboka-types";
 
-/** Neutral placeholder marks for demo companies (not real brand logos). */
+/** Geometric company emblem marks. */
 export function CompanyLogo({ variant, className }: { variant: LogoVariant; className?: string }) {
   return (
-    <span className={cn("grid size-11 shrink-0 place-items-center rounded-lg border border-border bg-card", className)}>
+    <span
+      className={cn(
+        "grid size-11 shrink-0 place-items-center rounded-lg border border-border bg-card",
+        className,
+      )}
+    >
       <svg viewBox="0 0 32 32" className="size-7" aria-hidden="true">
         {variant === "sunrise" && (
           <>

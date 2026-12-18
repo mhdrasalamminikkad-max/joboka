@@ -20,8 +20,18 @@ export const Route = createFileRoute("/role")({
 });
 
 const roles = [
-  { id: "seeker", icon: User, t: "I'm a Job Seeker", d: "Find opportunities and receive job proposals" },
-  { id: "employer", icon: Building2, t: "I'm an Employer", d: "Hire the right talent and receive applications" },
+  {
+    id: "seeker",
+    icon: User,
+    t: "I'm a Job Seeker",
+    d: "Find opportunities and receive job proposals",
+  },
+  {
+    id: "employer",
+    icon: Building2,
+    t: "I'm an Employer",
+    d: "Hire the right talent and receive applications",
+  },
   { id: "both", icon: Users, t: "Both", d: "Find a job and hire talent" },
 ] as const;
 
@@ -33,27 +43,57 @@ function RolePage() {
       <div className="flex w-full max-w-md flex-col px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-3 md:rounded-2xl md:border md:border-border md:bg-card md:p-8">
         <BackButton fallback="/welcome" />
         <h1 className="mt-4 text-[26px] font-bold leading-tight">How do you want to use Joboka?</h1>
-        <p className="mt-2 text-muted-foreground">Choose your primary role. You can switch or add another role later.</p>
+        <p className="mt-2 text-muted-foreground">
+          Choose your primary role. You can switch or add another role later.
+        </p>
         <fieldset className="mt-6 space-y-3">
           <legend className="sr-only">Role</legend>
           {roles.map((r) => {
             const on = role === r.id;
             return (
-              <label key={r.id} className={cn("flex cursor-pointer items-center gap-4 rounded-xl border p-4 transition-colors", on ? "border-primary bg-secondary/40 ring-1 ring-primary" : "border-border hover:border-primary/40")}>
-                <input type="radio" name="role" value={r.id} checked={on} onChange={() => setRole(r.id)} className="sr-only" />
+              <label
+                key={r.id}
+                className={cn(
+                  "flex cursor-pointer items-center gap-4 rounded-xl border p-4 transition-colors",
+                  on
+                    ? "border-primary bg-secondary/40 ring-1 ring-primary"
+                    : "border-border hover:border-primary/40",
+                )}
+              >
+                <input
+                  type="radio"
+                  name="role"
+                  value={r.id}
+                  checked={on}
+                  onChange={() => setRole(r.id)}
+                  className="sr-only"
+                />
                 <r.icon className="size-7 shrink-0 text-primary" strokeWidth={1.6} aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{r.t}</span>
                   <span className="block text-sm text-muted-foreground">{r.d}</span>
                 </span>
-                <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border", on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40")}>
+                <span
+                  className={cn(
+                    "grid size-5 shrink-0 place-items-center rounded-full border",
+                    on
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-muted-foreground/40",
+                  )}
+                >
                   {on && <Check className="size-3.5" strokeWidth={3} />}
                 </span>
               </label>
             );
           })}
         </fieldset>
-        <Button size="lg" className="mt-auto w-full md:mt-8" onClick={() => nav({ to: "/login", search: { mode: "signup", role } })}>Continue</Button>
+        <Button
+          size="lg"
+          className="mt-auto w-full md:mt-8"
+          onClick={() => nav({ to: "/login", search: { mode: "signup", role } })}
+        >
+          Continue
+        </Button>
       </div>
     </div>
   );
