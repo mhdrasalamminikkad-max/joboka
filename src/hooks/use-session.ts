@@ -39,6 +39,23 @@ export function useCandidate() {
   return s?.profile ? toCandidate(s.profile) : EMPTY_GUEST_CANDIDATE;
 }
 
+/** Real role helpers derived from the authenticated PostgreSQL profile. */
+export function useAccountRole() {
+  const s = useSession();
+  const type =
+    s?.profile.account_type === "employer" || s?.profile.account_type === "both"
+      ? s.profile.account_type
+      : ("seeker" as const);
+  return {
+    accountType: type,
+    isSignedIn: Boolean(s),
+    isSeeker: !s || type === "seeker" || type === "both",
+    isEmployer: Boolean(s && (type === "employer" || type === "both")),
+    isPureEmployer: Boolean(s && type === "employer"),
+    isPureSeeker: Boolean(s && type === "seeker"),
+  };
+}
+
 export function useSignOut() {
   const qc = useQueryClient();
   const clerk = useClerk();

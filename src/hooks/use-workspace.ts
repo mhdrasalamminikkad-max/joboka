@@ -9,6 +9,7 @@ import {
   toggleSavedJobFn,
   updateInterviewStatusFn,
   updateProposalStatusFn,
+  type WorkspaceSnapshot,
 } from "@/lib/career-fns";
 import { marketplaceQuery, workspaceQuery } from "@/lib/career-queries";
 import type { ChatMessage, Company, ProposalStatus } from "@/lib/joboka-types";
@@ -56,14 +57,26 @@ export function useWorkspace() {
         toast.info("Sign in to save jobs");
         return;
       }
+      const prev = qc.getQueryData<WorkspaceSnapshot>(["workspace"]);
+      qc.setQueryData<WorkspaceSnapshot>(["workspace"], (old) => {
+        if (!old) return old;
+        const exists = old.savedJobIds.includes(jobId);
+        return {
+          ...old,
+          savedJobIds: exists
+            ? old.savedJobIds.filter((id) => id !== jobId)
+            : [...old.savedJobIds, jobId],
+        };
+      });
       try {
         await toggleSavedJobFn({ data: { jobId } });
-        await refreshWorkspace();
+        void refreshWorkspace();
       } catch {
+        if (prev) qc.setQueryData(["workspace"], prev);
         toast.error("Could not update saved job.");
       }
     },
-    [refreshWorkspace, session],
+    [qc, refreshWorkspace, session],
   );
 
   const sendProposal = useCallback(
@@ -80,7 +93,7 @@ export function useWorkspace() {
       }
       const res = await sendProposalFn({ data: input });
       if (res.ok) {
-        await refreshWorkspace();
+        void refreshWorkspace();
       }
       return res;
     },
@@ -89,26 +102,68 @@ export function useWorkspace() {
 
   const setProposalStatus = useCallback(
     async (id: string, status: Extract<ProposalStatus, "ACCEPTED" | "DECLINED" | "WITHDRAWN">) => {
+      const prev = qc.getQueryData<WorkspaceSnapshot>(["workspace"]);
+      qc.setQueryData<WorkspaceSnapshot>(["workspace"], (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          proposals: old.proposals.map((p) =>
+            p.id === id
+              ? {
+                  ...p,
+                  status,
+                  pipelineStage: status === "ACCEPTED" ? "shortlisted" : "not_selected",
+                }
+              : p,
+          ),
+        };
+      });
       try {
         await updateProposalStatusFn({ data: { id, status } });
-        await refreshWorkspace();
+        void refreshWorkspace();
       } catch {
+        if (prev) qc.setQueryData(["workspace"], prev);
         toast.error("Could not update proposal status.");
       }
     },
-    [refreshWorkspace],
+    [qc, refreshWorkspace],
   );
 
   const sendMessage = useCallback(
     async (conversationId: string, text: string) => {
+      const prev = qc.getQueryData<WorkspaceSnapshot>(["workspace"]);
+      qc.setQueryData<WorkspaceSnapshot>(["workspace"], (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          conversations: old.conversations.map((c) =>
+            c.id === conversationId
+              ? {
+                  ...c,
+                  messages: [
+                    ...c.messages,
+                    {
+                      id: `opt-${Date.now()}`,
+                      from: "me" as const,
+                      text,
+                      time: "Just now",
+                      read: false,
+                    },
+                  ],
+                }
+              : c,
+          ),
+        };
+      });
       try {
         await sendChatMessageFn({ data: { conversationId, text } });
-        await refreshWorkspace();
+        void refreshWorkspace();
       } catch {
+        if (prev) qc.setQueryData(["workspace"], prev);
         toast.error("Could not send message.");
       }
     },
-    [refreshWorkspace],
+    [qc, refreshWorkspace],
   );
 
   const setInterviewStatus = useCallback(
@@ -117,25 +172,48 @@ export function useWorkspace() {
       messageId: string,
       status: NonNullable<ChatMessage["interview"]>["status"],
     ) => {
+      const prev = qc.getQueryData<WorkspaceSnapshot>(["workspace"]);
+      qc.setQueryData<WorkspaceSnapshot>(["workspace"], (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          conversations: old.conversations.map((c) =>
+            c.id === conversationId
+              ? {
+                  ...c,
+                  messages: c.messages.map((m) =>
+                    m.id === messageId && m.interview
+                      ? { ...m, interview: { ...m.interview, status } }
+                      : m,
+                  ),
+                }
+              : c,
+          ),
+        };
+      });
       try {
         await updateInterviewStatusFn({ data: { conversationId, messageId, status } });
-        await refreshWorkspace();
+        void refreshWorkspace();
       } catch {
+        if (prev) qc.setQueryData(["workspace"], prev);
         toast.error("Could not update interview status.");
       }
     },
-    [refreshWorkspace],
+    [qc, refreshWorkspace],
   );
 
   const markNotificationsRead = useCallback(async () => {
     if (!session) return;
+    qc.setQueryData<WorkspaceSnapshot>(["workspace"], (old) =>
+      old ? { ...old, notifications: old.notifications.map((n) => ({ ...n, read: true })) } : old,
+    );
     try {
       await markNotificationsReadFn();
-      await refreshWorkspace();
+      void refreshWorkspace();
     } catch {
       // ignore
     }
-  }, [refreshWorkspace, session]);
+  }, [qc, refreshWorkspace, session]);
 
   return {
     companies,

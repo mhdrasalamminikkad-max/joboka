@@ -1,12 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import { Bookmark, MapPin, BadgeCheck } from "lucide-react";
 import { formatINR, type Job } from "@/lib/joboka-types";
+import { useAccountRole } from "@/hooks/use-session";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { CompanyLogo } from "./CompanyLogo";
 import { cn } from "@/lib/utils";
 
 export function JobCard({ job, score, active }: { job: Job; score?: number; active?: boolean }) {
   const { getCompany, saved, toggleSaved } = useWorkspace();
+  const { isSeeker } = useAccountRole();
   const company = getCompany(job.companyId);
   const isSaved = saved.has(job.id);
   return (
@@ -47,20 +49,22 @@ export function JobCard({ job, score, active }: { job: Job; score?: number; acti
             <span className="rounded-md bg-secondary px-2 py-1 text-xs font-medium text-primary">
               {job.type}
             </span>
-            {typeof score === "number" && score > 0 && (
+            {isSeeker && typeof score === "number" && score > 0 && (
               <span className="text-xs font-medium text-muted-foreground">{score}% match</span>
             )}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void toggleSaved(job.id)}
-          aria-pressed={isSaved}
-          aria-label={isSaved ? `Remove ${job.title} from saved` : `Save ${job.title}`}
-          className="relative z-10 -mr-2 -mt-2 grid size-11 place-items-center rounded-lg text-foreground hover:bg-muted"
-        >
-          <Bookmark className={cn("size-5", isSaved && "fill-primary text-primary")} />
-        </button>
+        {isSeeker && (
+          <button
+            type="button"
+            onClick={() => void toggleSaved(job.id)}
+            aria-pressed={isSaved}
+            aria-label={isSaved ? `Remove ${job.title} from saved` : `Save ${job.title}`}
+            className="relative z-10 -mr-2 -mt-2 grid size-11 place-items-center rounded-lg text-foreground hover:bg-muted"
+          >
+            <Bookmark className={cn("size-5", isSaved && "fill-primary text-primary")} />
+          </button>
+        )}
       </div>
     </article>
   );

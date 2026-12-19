@@ -5,14 +5,15 @@ import { AppShell } from "@/components/joboka/AppShell";
 import { CompanyLogo } from "@/components/joboka/CompanyLogo";
 import { PageHeader } from "@/components/joboka/ui";
 import { Button } from "@/components/ui/button";
-import { requireClerkAuthFn } from "@/lib/career-fns";
+import { ensureAuthenticatedRoute } from "@/lib/career-queries";
 import { PIPELINE_STAGE_LABEL, type Proposal } from "@/lib/joboka-types";
+import { useAccountRole } from "@/hooks/use-session";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/proposals")({
   validateSearch: z.object({ tab: z.string().optional() }),
-  beforeLoad: async () => await requireClerkAuthFn(),
+  beforeLoad: async ({ context }) => await ensureAuthenticatedRoute(context.queryClient),
   head: () => ({
     meta: [
       { title: "Proposals — Joboka" },
@@ -51,6 +52,7 @@ function filter(list: Proposal[], tab: string) {
 }
 
 function ProposalsPage() {
+  const { isPureEmployer } = useAccountRole();
   const { tab = "received" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const { getCompany, proposals, setProposalStatus, conversations } = useWorkspace();
@@ -58,8 +60,13 @@ function ProposalsPage() {
 
   return (
     <AppShell>
-      <PageHeader title="Proposals" back />
+      <PageHeader title={isPureEmployer ? "Candidate Proposals" : "Proposals"} back />
       <div className="px-4 lg:px-0">
+        {isPureEmployer && (
+          <p className="mt-1 text-sm text-muted-foreground">
+            Candidate applications and invitations sent from Employer Hub.
+          </p>
+        )}
         <div role="tablist" className="-mx-4 mt-2 flex gap-1 overflow-x-auto px-4 lg:mx-0 lg:px-0">
           {tabs.map(([v, l]) => {
             const n = filter(proposals, v).length;
@@ -182,7 +189,9 @@ function ProposalsPage() {
         </div>
         {list.length === 0 && (
           <div className="mt-4 rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-            No proposals here yet.
+            {isPureEmployer
+              ? "No candidate applications or sent invitations in this tab yet."
+              : "No proposals here yet."}
           </div>
         )}
       </div>

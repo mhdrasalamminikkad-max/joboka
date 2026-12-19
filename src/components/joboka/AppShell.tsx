@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Logo } from "./Logo";
-import { useSession } from "@/hooks/use-session";
+import { useAccountRole, useSession } from "@/hooks/use-session";
 import { initials } from "@/lib/career";
 import { useClerkConfigured } from "@/lib/clerk-context";
 import { cn } from "@/lib/utils";
@@ -59,6 +59,7 @@ export function AppShell({
   const isActive = useActive();
   const clerkReady = useClerkConfigured();
   const session = useSession();
+  const { isEmployer, isPureEmployer, isSeeker } = useAccountRole();
   const { proposals } = useWorkspace();
   const pending = proposals.filter(
     (p) => p.direction === "received" && p.status === "PENDING",
@@ -72,6 +73,37 @@ export function AppShell({
         : "Job seeker"
     : "Sign in to save";
 
+  const primaryItems = isPureEmployer
+    ? ([
+        { to: "/home", label: "Home", icon: Home },
+        { to: "/employer", label: "Employer Hub", icon: Building2 },
+        { to: "/proposals", label: "Proposals", icon: Send },
+        { to: "/messages", label: "Messages", icon: MessageSquare },
+        { to: "/profile", label: "Account", icon: User },
+      ] as const)
+    : primary;
+
+  const secondaryItems = [
+    ...(isEmployer && !isPureEmployer
+      ? ([{ to: "/employer", label: "Employer Hub", icon: Building2 }] as const)
+      : []),
+    ...(isPureEmployer
+      ? ([{ to: "/jobs", label: "All Vacancies", icon: Briefcase }] as const)
+      : []),
+    { to: "/feed", label: "Career Feed", icon: Award },
+    ...(isSeeker
+      ? ([
+          { to: "/saved", label: "Saved Jobs", icon: Bookmark },
+          { to: "/elite", label: "Joboka Elite", icon: Crown },
+        ] as const)
+      : []),
+    ...(isEmployer
+      ? ([{ to: "/founding", label: "Founding Programme", icon: ShieldCheck }] as const)
+      : []),
+    { to: "/pricing", label: "Plans", icon: CreditCard },
+    { to: "/about", label: "About Joboka", icon: Sparkles },
+  ] as const;
+
   return (
     <div className="min-h-dvh bg-background lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
       {/* Desktop sidebar */}
@@ -80,7 +112,7 @@ export function AppShell({
           <Logo />
         </Link>
         <nav aria-label="Main" className="mt-8 flex flex-col gap-0.5">
-          {primary.map((i) => (
+          {primaryItems.map((i) => (
             <Link
               key={i.to}
               to={i.to}
@@ -103,7 +135,7 @@ export function AppShell({
           More
         </p>
         <nav aria-label="Secondary" className="mt-2 flex flex-col gap-0.5">
-          {secondary.map((i) => (
+          {secondaryItems.map((i) => (
             <Link
               key={i.to}
               to={i.to}
@@ -211,7 +243,7 @@ export function AppShell({
           className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"
         >
           <ul className="mx-auto grid max-w-lg grid-cols-5">
-            {primary.map((i) => {
+            {primaryItems.map((i) => {
               const active = isActive(i.to);
               return (
                 <li key={i.to}>

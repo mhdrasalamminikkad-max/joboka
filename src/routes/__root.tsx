@@ -78,6 +78,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  staleTime: Infinity,
+  gcTime: Infinity,
+  shouldReload: false,
   loader: async () => {
     try {
       return await getClerkPublicConfigFn();

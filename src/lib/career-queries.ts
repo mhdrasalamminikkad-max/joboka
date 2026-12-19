@@ -1,4 +1,5 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { redirect } from "@tanstack/react-router";
 import {
   getCompanyDetailFn,
   getJobDetailFn,
@@ -6,6 +7,7 @@ import {
   getSessionDataFn,
   getWorkspaceStateFn,
   listMarketplaceFn,
+  requireClerkAuthFn,
 } from "@/lib/career-fns";
 import type { JobokaCareerEntryRow, JobokaProfileRow } from "@/lib/db.server";
 
@@ -49,3 +51,14 @@ export const companyDetailQuery = (companyId: string) =>
     queryKey: ["company-detail", companyId],
     queryFn: () => getCompanyDetailFn({ data: { companyId } }),
   });
+
+export async function ensureAuthenticatedRoute(queryClient: QueryClient) {
+  if (typeof window === "undefined") {
+    return await requireClerkAuthFn();
+  }
+  const session = await queryClient.ensureQueryData(sessionQuery);
+  if (!session?.userId) {
+    throw redirect({ to: "/login" });
+  }
+  return { userId: session.userId };
+}

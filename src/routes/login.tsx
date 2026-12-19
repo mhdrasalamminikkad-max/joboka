@@ -163,11 +163,15 @@ function Login() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      window.sessionStorage.setItem(PENDING_ROLE_STORAGE_KEY, pickedRole);
+      if (signup || role === "seeker" || role === "employer" || role === "both") {
+        window.sessionStorage.setItem(PENDING_ROLE_STORAGE_KEY, pickedRole);
+      } else {
+        window.sessionStorage.removeItem(PENDING_ROLE_STORAGE_KEY);
+      }
     } catch {
       // Ignore storage errors
     }
-  }, [pickedRole]);
+  }, [pickedRole, role, signup]);
 
   return (
     <div className="min-h-dvh bg-background lg:grid lg:grid-cols-[minmax(380px,0.92fr)_1.08fr]">

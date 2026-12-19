@@ -1,7 +1,7 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { requireClerkAuthFn } from "@/lib/career-fns";
+import { ensureAuthenticatedRoute } from "@/lib/career-queries";
 
 export const Route = createFileRoute("/_authenticated")({
-  beforeLoad: async () => await requireClerkAuthFn(),
+  beforeLoad: async ({ context }) => await ensureAuthenticatedRoute(context.queryClient),
   component: () => <Outlet />,
 });

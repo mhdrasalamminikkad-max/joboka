@@ -205,42 +205,45 @@ async function ensureProfileForClerkUser(
   userId: string,
   preferredAccountType?: "seeker" | "employer" | "both",
 ): Promise<{ profile: JobokaProfileRow; email: string; imageUrl: string; isAdmin: boolean }> {
-  const [{ ensureJobokaSchema, generateCareerId, getDb }, { clerkClient }] = await Promise.all([
-    import("./db.server"),
-    import("@clerk/tanstack-react-start/server"),
-  ]);
+  const { ensureJobokaSchema, generateCareerId, getDb } = await import("./db.server");
 
   await ensureJobokaSchema();
   const sql = getDb();
 
+  const [existingRows, roleRows] = await Promise.all([
+    sql<JobokaProfileRow[]>`
+      select * from joboka.profiles where user_id = ${userId} limit 1
+    `,
+    sql<{ role: string }[]>`
+      select role from joboka.user_roles where user_id = ${userId} and role = 'admin' limit 1
+    `,
+  ]);
+
+  let profile = existingRows[0];
   let clerkEmail = "";
   let clerkName = "";
   let imageUrl = "";
   let metadataAccountType: string | undefined;
 
-  try {
-    const user = await clerkClient().users.getUser(userId);
-    const primaryEmail =
-      user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId) ??
-      user.emailAddresses[0];
-    clerkEmail = primaryEmail?.emailAddress ?? "";
-    clerkName =
-      [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.username || "";
-    imageUrl = user.imageUrl ?? "";
-    const metaRole = user.unsafeMetadata?.["account_type"];
-    if (metaRole === "seeker" || metaRole === "employer" || metaRole === "both") {
-      metadataAccountType = metaRole;
-    }
-  } catch {
-    // Proceed cleanly even if Clerk user lookup is briefly unavailable
-  }
-
-  const existingRows = await sql<JobokaProfileRow[]>`
-    select * from joboka.profiles where user_id = ${userId} limit 1
-  `;
-
-  let profile = existingRows[0];
   if (!profile) {
+    try {
+      const { clerkClient } = await import("@clerk/tanstack-react-start/server");
+      const user = await clerkClient().users.getUser(userId);
+      const primaryEmail =
+        user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId) ??
+        user.emailAddresses[0];
+      clerkEmail = primaryEmail?.emailAddress ?? "";
+      clerkName =
+        [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.username || "";
+      imageUrl = user.imageUrl ?? "";
+      const metaRole = user.unsafeMetadata?.["account_type"];
+      if (metaRole === "seeker" || metaRole === "employer" || metaRole === "both") {
+        metadataAccountType = metaRole;
+      }
+    } catch {
+      // Proceed cleanly even if Clerk user lookup is briefly unavailable
+    }
+
     const accountType = preferredAccountType ?? metadataAccountType ?? "seeker";
     const careerId = generateCareerId();
     const inserted = await sql<JobokaProfileRow[]>`
@@ -261,35 +264,23 @@ async function ensureProfileForClerkUser(
       returning *
     `;
     profile = inserted[0];
-  } else {
-    if (preferredAccountType && profile.account_type !== preferredAccountType) {
-      const updated = await sql<JobokaProfileRow[]>`
-        update joboka.profiles
-        set account_type = ${preferredAccountType}, updated_at = now()
-        where user_id = ${userId}
-        returning *
-      `;
-      profile = updated[0] ?? profile;
-    }
-    if (imageUrl && !profile.avatar_url) {
-      await sql`
-        update joboka.profiles set avatar_url = ${imageUrl} where user_id = ${userId}
-      `;
-      profile = { ...profile, avatar_url: imageUrl };
-    }
+  } else if (preferredAccountType && profile.account_type !== preferredAccountType) {
+    const updated = await sql<JobokaProfileRow[]>`
+      update joboka.profiles
+      set account_type = ${preferredAccountType}, updated_at = now()
+      where user_id = ${userId}
+      returning *
+    `;
+    profile = updated[0] ?? profile;
   }
 
   if (!profile) {
     throw new Error("Could not initialize profile.");
   }
 
-  const roleRows = await sql<{ role: string }[]>`
-    select role from joboka.user_roles where user_id = ${userId} and role = 'admin' limit 1
-  `;
-
   return {
     profile,
-    email: clerkEmail || profile.email,
+    email: profile.email || clerkEmail,
     imageUrl: profile.avatar_url || imageUrl,
     isAdmin: roleRows.length > 0,
   };
@@ -817,7 +808,12 @@ export const createEmployerJobFn = createServerFn({ method: "POST" })
       throw new Error("Sign in required to publish a vacancy.");
     }
     enforceRateLimit(userId, "create_job", 10, 60_000);
-    await ensureProfileForClerkUser(userId);
+    const { profile } = await ensureProfileForClerkUser(userId);
+    if (profile.account_type === "seeker") {
+      throw new Error(
+        "Job Seeker accounts cannot publish vacancies. Switch your account role to Employer or Both in Profile.",
+      );
+    }
     const sql = getDb();
 
     const slugBase = data.companyName
@@ -1035,24 +1031,22 @@ export const toggleSavedJobFn = createServerFn({ method: "POST" })
     await ensureJobokaSchema();
     const sql = getDb();
 
-    const existing = await sql<{ job_id: string }[]>`
-      select job_id from joboka.saved_jobs
-      where user_id = ${userId} and job_id = ${data.jobId}
-      limit 1
-    `;
-    if (existing.length > 0) {
-      await sql`
+    const rows = await sql<{ saved: boolean }[]>`
+      with deleted as (
         delete from joboka.saved_jobs
         where user_id = ${userId} and job_id = ${data.jobId}
-      `;
-      return { saved: false };
-    }
-    await sql`
-      insert into joboka.saved_jobs (user_id, job_id)
-      values (${userId}, ${data.jobId})
-      on conflict do nothing
+        returning job_id
+      ),
+      inserted as (
+        insert into joboka.saved_jobs (user_id, job_id)
+        select ${userId}, ${data.jobId}
+        where not exists (select 1 from deleted)
+        on conflict do nothing
+        returning job_id
+      )
+      select exists(select 1 from inserted) as saved
     `;
-    return { saved: true };
+    return { saved: Boolean(rows[0]?.saved) };
   });
 
 export const sendProposalFn = createServerFn({ method: "POST" })
@@ -1080,14 +1074,31 @@ export const sendProposalFn = createServerFn({ method: "POST" })
     await ensureJobokaSchema();
     const sql = getDb();
 
-    const existing = await sql<{ id: string }[]>`
-      select id from joboka.proposals
-      where candidate_user_id = ${userId}
-        and job_id = ${data.jobId}
-        and direction = 'sent'
-        and status = 'PENDING'
-      limit 1
-    `;
+    const [profileRows, existing, companyRows] = await Promise.all([
+      sql<{ account_type: string }[]>`
+        select account_type from joboka.profiles where user_id = ${userId} limit 1
+      `,
+      sql<{ id: string }[]>`
+        select id from joboka.proposals
+        where candidate_user_id = ${userId}
+          and job_id = ${data.jobId}
+          and direction = 'sent'
+          and status = 'PENDING'
+        limit 1
+      `,
+      sql<{ owner_user_id: string }[]>`
+        select owner_user_id from joboka.companies where id = ${data.companyId} limit 1
+      `,
+    ]);
+
+    if (profileRows[0]?.account_type === "employer") {
+      return {
+        ok: false as const,
+        reason:
+          "Employer accounts cannot apply to jobs as candidates. Switch your role to Both or Job Seeker in Account Settings.",
+      };
+    }
+
     if (existing.length > 0) {
       return {
         ok: false as const,
@@ -1095,34 +1106,32 @@ export const sendProposalFn = createServerFn({ method: "POST" })
       };
     }
 
-    const companyRows = await sql<{ owner_user_id: string }[]>`
-      select owner_user_id from joboka.companies where id = ${data.companyId} limit 1
-    `;
     const employerUserId = companyRows[0]?.owner_user_id ?? "";
 
-    await sql`
-      insert into joboka.proposals (
-        job_id, company_id, candidate_user_id, employer_user_id,
-        direction, role, salary, status, pipeline_stage, message, availability
-      ) values (
-        ${data.jobId}, ${data.companyId}, ${userId}, ${employerUserId},
-        ${"sent"}, ${data.role}, ${data.salary}, ${"PENDING"}, ${"submitted"},
-        ${data.message}, ${data.availability}
-      )
-    `;
-
-    if (employerUserId && employerUserId !== userId) {
-      await sql`
-        insert into joboka.user_notifications (user_id, kind, title, body, link)
-        values (
-          ${employerUserId},
-          'proposal',
-          'New candidate proposal',
-          ${`Received proposal for ${data.role}`},
-          '/employer'
+    await Promise.all([
+      sql`
+        insert into joboka.proposals (
+          job_id, company_id, candidate_user_id, employer_user_id,
+          direction, role, salary, status, pipeline_stage, message, availability
+        ) values (
+          ${data.jobId}, ${data.companyId}, ${userId}, ${employerUserId},
+          ${"sent"}, ${data.role}, ${data.salary}, ${"PENDING"}, ${"submitted"},
+          ${data.message}, ${data.availability}
         )
-      `;
-    }
+      `,
+      employerUserId && employerUserId !== userId
+        ? sql`
+            insert into joboka.user_notifications (user_id, kind, title, body, link)
+            values (
+              ${employerUserId},
+              'proposal',
+              'New candidate proposal',
+              ${`Received proposal for ${data.role}`},
+              '/employer'
+            )
+          `
+        : Promise.resolve(),
+    ]);
 
     return { ok: true as const };
   });
@@ -1228,28 +1237,30 @@ export const sendChatMessageFn = createServerFn({ method: "POST" })
       throw new Error("Conversation not found");
     }
 
-    await sql`
-      insert into joboka.messages (
-        conversation_id, sender_user_id, sender_role, text, read
-      ) values (
-        ${data.conversationId}, ${userId}, ${"me"}, ${data.text}, ${false}
-      )
-    `;
-
     const recipientId =
       conv.candidate_user_id === userId ? conv.employer_user_id : conv.candidate_user_id;
-    if (recipientId && recipientId !== userId) {
-      await sql`
-        insert into joboka.user_notifications (user_id, kind, title, body, link)
-        values (
-          ${recipientId},
-          'message',
-          'New private message',
-          ${data.text.slice(0, 100)},
-          ${`/messages?c=${conv.id}`}
+
+    await Promise.all([
+      sql`
+        insert into joboka.messages (
+          conversation_id, sender_user_id, sender_role, text, read
+        ) values (
+          ${data.conversationId}, ${userId}, ${"me"}, ${data.text}, ${false}
         )
-      `;
-    }
+      `,
+      recipientId && recipientId !== userId
+        ? sql`
+            insert into joboka.user_notifications (user_id, kind, title, body, link)
+            values (
+              ${recipientId},
+              'message',
+              'New private message',
+              ${data.text.slice(0, 100)},
+              ${`/messages?c=${conv.id}`}
+            )
+          `
+        : Promise.resolve(),
+    ]);
     return { ok: true };
   });
 

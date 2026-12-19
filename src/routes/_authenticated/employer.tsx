@@ -25,7 +25,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { useAccountRole } from "@/hooks/use-session";
 import { splitList } from "@/lib/career";
+import { updateProfileFn } from "@/lib/career-fns";
 import {
   getEmployerWorkspaceFn,
   renewJobFn,
@@ -48,6 +50,7 @@ const field = "mt-1.5 h-10 w-full rounded-[9px] border border-input bg-card px-3
 
 function EmployerDashboard() {
   const qc = useQueryClient();
+  const { isEmployer, isPureSeeker } = useAccountRole();
   const [selectedJobId, setSelectedJobId] = useState<string | undefined>(undefined);
   const [stageFilter, setStageFilter] = useState<
     "all" | "requirement_compatible" | "salary_compatible" | "shortlisted" | "potential"
@@ -72,7 +75,18 @@ function EmployerDashboard() {
 
   const { data, isPending } = useQuery({
     queryKey: ["employer-workspace", selectedJobId],
+    enabled: isEmployer,
     queryFn: () => getEmployerWorkspaceFn({ data: { selectedJobId } }),
+  });
+
+  const switchRoleMutation = useMutation({
+    mutationFn: () => updateProfileFn({ data: { account_type: "employer" } }),
+    onSuccess: () => {
+      toast.success("Switched account to Employer");
+      void qc.invalidateQueries({ queryKey: ["session"] });
+      void qc.invalidateQueries({ queryKey: ["employer-workspace"] });
+    },
+    onError: () => toast.error("Could not update account role."),
   });
 
   const refresh = () =>
@@ -115,6 +129,33 @@ function EmployerDashboard() {
   const candidates = (data?.recommendedCandidates ?? []).filter(
     (c) => stageFilter === "all" || c.stageGroup === stageFilter,
   );
+
+  if (isPureSeeker) {
+    return (
+      <AppShell>
+        <PageHeader title="Employer Hub" back />
+        <div className="m-4 rounded-xl border border-dashed border-border bg-card p-6 text-center lg:mx-0">
+          <Building2 className="mx-auto size-8 text-primary" aria-hidden />
+          <h2 className="mt-3 text-lg font-bold">Employer Hub is for Employer accounts</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            You are currently signed in as a Job Seeker. Switch your account role to Employer to
+            create a Company Passport and publish vacancies.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-3">
+            <Button
+              onClick={() => switchRoleMutation.mutate()}
+              disabled={switchRoleMutation.isPending}
+            >
+              {switchRoleMutation.isPending ? "Switching..." : "Switch to Employer Account"}
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/home">Back to Home</Link>
+            </Button>
+          </div>
+        </div>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell wide>

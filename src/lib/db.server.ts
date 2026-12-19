@@ -273,7 +273,8 @@ export function getDb(): postgres.Sql {
     ssl: isLocal ? false : "require",
     max: 5,
     idle_timeout: 20,
-    connect_timeout: 15,
+    connect_timeout: 10,
+    prepare: false,
     onnotice: () => {},
   });
 
@@ -286,6 +287,23 @@ export async function ensureJobokaSchema(): Promise<void> {
 
   const sql = getDb();
   schemaPromise = (async () => {
+    const check = await sql<{ ready: boolean }[]>`
+      select (
+        to_regclass('joboka.user_notifications') is not null
+        and to_regclass('joboka.admin_audit_logs') is not null
+        and exists (
+          select 1 from information_schema.columns
+          where table_schema = 'joboka'
+            and table_name = 'profiles'
+            and column_name = 'account_status'
+        )
+      ) as ready
+    `;
+    if (check[0]?.ready) {
+      schemaReady = true;
+      return;
+    }
+
     await sql.unsafe(`
       create schema if not exists joboka;
 

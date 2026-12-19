@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { useSession } from "@/hooks/use-session";
+import { useAccountRole, useSession } from "@/hooks/use-session";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { applyForEliteFn, getEliteStatusFn } from "@/lib/ecosystem-fns";
 import { cn } from "@/lib/utils";
@@ -40,6 +40,7 @@ export const Route = createFileRoute("/elite")({
 
 function Elite() {
   const session = useSession();
+  const { isPureEmployer } = useAccountRole();
   const qc = useQueryClient();
   const { jobs } = useWorkspace();
   const eliteJobs = jobs.filter((j) => j.elite);
@@ -87,15 +88,24 @@ function Elite() {
             status is earned through verified credentials — never bought.
           </p>
           {session ? (
-            <button
-              type="button"
-              onClick={() => setApplyOpen(true)}
-              className="mt-8 inline-flex h-12 items-center rounded-[9px] bg-gold px-6 text-sm font-semibold text-elite"
-            >
-              {eliteStatus?.application
-                ? `Elite status: ${eliteStatus.application.status}`
-                : "Apply for Elite verification"}
-            </button>
+            isPureEmployer ? (
+              <Link
+                to="/employer"
+                className="mt-8 inline-flex h-12 items-center rounded-[9px] bg-gold px-6 text-sm font-semibold text-elite"
+              >
+                Recruit Senior &amp; Executive Talent
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setApplyOpen(true)}
+                className="mt-8 inline-flex h-12 items-center rounded-[9px] bg-gold px-6 text-sm font-semibold text-elite"
+              >
+                {eliteStatus?.application
+                  ? `Elite status: ${eliteStatus.application.status}`
+                  : "Apply for Elite verification"}
+              </button>
+            )
           ) : (
             <Link
               to="/role"
@@ -107,7 +117,7 @@ function Elite() {
         </div>
       </section>
 
-      {session && eliteStatus && (
+      {session && !isPureEmployer && eliteStatus && (
         <section className="mx-auto max-w-6xl px-4 pt-10 md:px-6">
           <div className="rounded-xl border border-border bg-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">

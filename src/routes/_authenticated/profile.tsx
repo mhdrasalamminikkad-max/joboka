@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
+  Building2,
   Copy,
   Download,
   ExternalLink,
@@ -95,6 +96,7 @@ function ProfilePage() {
   const signOut = useSignOut();
   const { data: bundle } = useSuspenseQuery(profileBundleQuery());
   const { profile, entries } = bundle;
+  const isEmployerOnly = profile.account_type === "employer";
   const [editing, setEditing] = useState(false);
   const [autopilotOpen, setAutopilotOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -184,8 +186,24 @@ function ProfilePage() {
         },
       });
     },
+    onMutate: async (values: Partial<Profile>) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: ["profile-bundle"] }),
+        qc.cancelQueries({ queryKey: ["session"] }),
+      ]);
+      const prevBundle = qc.getQueryData<typeof bundle>(["profile-bundle"]);
+      qc.setQueryData<typeof bundle>(["profile-bundle"], (old) =>
+        old ? { ...old, profile: { ...old.profile, ...values } } : old,
+      );
+      return { prevBundle };
+    },
     onSuccess: () => void refresh(),
-    onError: () => toast.error("Could not save. Please try again."),
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prevBundle) {
+        qc.setQueryData(["profile-bundle"], ctx.prevBundle);
+      }
+      toast.error("Could not save. Please try again.");
+    },
   });
   const entryAction = useMutation({
     mutationFn: async (a: { id: string; op: "delete" | "request" | "cancel" }) => {
@@ -209,7 +227,7 @@ function ProfilePage() {
   return (
     <AppShell>
       <PageHeader
-        title="My Career ID"
+        title={isEmployerOnly ? "Employer Account" : "My Career ID"}
         back
         actions={
           <button
@@ -245,125 +263,157 @@ function ProfilePage() {
                   {profile.full_name || "Add your name"}
                 </h2>
                 <p className="truncate text-muted-foreground">
-                  {profile.headline || "Add a professional headline"}
+                  {profile.headline ||
+                    (isEmployerOnly ? "Employer / Hiring Manager" : "Add a professional headline")}
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => copy(profile.career_id, "Career ID")}
-              className="mt-4 flex w-full items-center justify-between rounded-lg bg-secondary px-3 py-2 text-left"
-            >
-              <span>
-                <span className="block text-xs text-muted-foreground">JOBOKA Career ID</span>
-                <span className="font-display text-lg font-bold tracking-wide text-primary">
-                  {profile.career_id}
-                </span>
-              </span>
-              <Copy className="size-4 text-primary" aria-hidden />
-            </button>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Permanent. It stays yours whether or not you are looking for work.
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-border bg-card p-4">
-            <div className="flex justify-between text-sm font-semibold">
-              <span>Profile completion</span>
-              <span>{done.percent}%</span>
-            </div>
-            <Progress value={done.percent} className="mt-3 h-2 bg-secondary [&>div]:bg-primary" />
-            {done.missing[0] && (
-              <p className="mt-3 text-sm text-muted-foreground">Next: {done.missing[0]}</p>
+            {isEmployerOnly ? (
+              <div className="mt-4 rounded-lg bg-secondary/60 px-3 py-2.5">
+                <span className="block text-xs text-muted-foreground">Account type</span>
+                <span className="text-sm font-semibold text-primary">Direct Employer</span>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Your public company info and vacancies are managed in Employer Hub.
+                </p>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => copy(profile.career_id, "Career ID")}
+                  className="mt-4 flex w-full items-center justify-between rounded-lg bg-secondary px-3 py-2 text-left"
+                >
+                  <span>
+                    <span className="block text-xs text-muted-foreground">JOBOKA Career ID</span>
+                    <span className="font-display text-lg font-bold tracking-wide text-primary">
+                      {profile.career_id}
+                    </span>
+                  </span>
+                  <Copy className="size-4 text-primary" aria-hidden />
+                </button>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Permanent. It stays yours whether or not you are looking for work.
+                </p>
+              </>
             )}
           </div>
 
-          <div className="rounded-xl border border-border bg-card p-4">
-            <label className="block text-sm font-semibold">
-              Career availability
-              <select
-                value={profile.availability_mode}
-                onChange={(e) => patch.mutate({ availability_mode: e.target.value })}
-                className={field}
-              >
-                {AVAILABILITY.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="mt-2 text-xs text-muted-foreground">
-              {AVAILABILITY.find((a) => a.id === profile.availability_mode)?.hint}
-            </p>
-          </div>
+          {!isEmployerOnly && (
+            <>
+              <div className="rounded-xl border border-border bg-card p-4">
+                <div className="flex justify-between text-sm font-semibold">
+                  <span>Profile completion</span>
+                  <span>{done.percent}%</span>
+                </div>
+                <Progress
+                  value={done.percent}
+                  className="mt-3 h-2 bg-secondary [&>div]:bg-primary"
+                />
+                {done.missing[0] && (
+                  <p className="mt-3 text-sm text-muted-foreground">Next: {done.missing[0]}</p>
+                )}
+              </div>
 
-          <div className="rounded-xl border border-border bg-card p-4">
-            <div className="flex items-center justify-between gap-3">
-              <label htmlFor="share" className="text-sm font-semibold">
-                Shareable profile link
-              </label>
-              <Switch
-                id="share"
-                checked={profile.is_public}
-                onCheckedChange={(v) => patch.mutate({ is_public: v })}
-              />
-            </div>
-            <p className="mt-2 text-xs text-muted-foreground">
-              {profile.is_public
-                ? "Anyone with the link can see your name, headline, skills and career entries. Salary expectations, preferences and contact details are never shown."
-                : "Off. Your Career ID is private."}
-            </p>
-            {profile.is_public && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => copy(shareUrl, "Link")}>
-                  <Copy /> Copy link
-                </Button>
-                <Button asChild variant="outline" size="sm">
-                  <Link to="/id/$careerId" params={{ careerId: profile.career_id }}>
-                    <ExternalLink /> View &amp; download résumé
-                  </Link>
+              <div className="rounded-xl border border-border bg-card p-4">
+                <label className="block text-sm font-semibold">
+                  Career availability
+                  <select
+                    value={profile.availability_mode}
+                    onChange={(e) => patch.mutate({ availability_mode: e.target.value })}
+                    className={field}
+                  >
+                    {AVAILABILITY.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {AVAILABILITY.find((a) => a.id === profile.availability_mode)?.hint}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-border bg-card p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <label htmlFor="share" className="text-sm font-semibold">
+                    Shareable profile link
+                  </label>
+                  <Switch
+                    id="share"
+                    checked={profile.is_public}
+                    onCheckedChange={(v) => patch.mutate({ is_public: v })}
+                  />
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {profile.is_public
+                    ? "Anyone with the link can see your name, headline, skills and career entries. Salary expectations, preferences and contact details are never shown."
+                    : "Off. Your Career ID is private."}
+                </p>
+                {profile.is_public && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" onClick={() => copy(shareUrl, "Link")}>
+                      <Copy /> Copy link
+                    </Button>
+                    <Button asChild variant="outline" size="sm">
+                      <Link to="/id/$careerId" params={{ careerId: profile.career_id }}>
+                        <ExternalLink /> View &amp; download résumé
+                      </Link>
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-border bg-card p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    <Sparkles className="size-4 text-primary" aria-hidden />
+                    Career Autopilot
+                  </span>
+                  <Switch
+                    aria-label="Enable Career Autopilot"
+                    checked={profile.autopilot_enabled}
+                    onCheckedChange={(v) => patch.mutate({ autopilot_enabled: v })}
+                  />
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Privately scans openings matching your target role, pay floor and exclusions.
+                  Never auto-applies without your approval.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3 w-full"
+                  onClick={() => setAutopilotOpen(true)}
+                >
+                  Configure Autopilot preferences
                 </Button>
               </div>
-            )}
-          </div>
-
-          <div className="rounded-xl border border-border bg-card p-4">
-            <div className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-2 text-sm font-semibold">
-                <Sparkles className="size-4 text-primary" aria-hidden />
-                Career Autopilot
-              </span>
-              <Switch
-                aria-label="Enable Career Autopilot"
-                checked={profile.autopilot_enabled}
-                onCheckedChange={(v) => patch.mutate({ autopilot_enabled: v })}
-              />
-            </div>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Privately scans openings matching your target role, pay floor and exclusions. Never
-              auto-applies without your approval.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-3 w-full"
-              onClick={() => setAutopilotOpen(true)}
-            >
-              Configure Autopilot preferences
-            </Button>
-          </div>
+            </>
+          )}
 
           <div className="space-y-3 rounded-xl border border-border bg-card p-4">
             <h2 className="text-sm font-semibold">Privacy &amp; notifications</h2>
             {[
-              ["privacy_show_photo", "Show photo on shared Career ID", profile.privacy_show_photo],
-              [
-                "privacy_show_salary",
-                "Show expected salary on shared ID",
-                profile.privacy_show_salary,
-              ],
-              ["privacy_show_email", "Show email on shared Career ID", profile.privacy_show_email],
+              ...(!isEmployerOnly
+                ? [
+                    [
+                      "privacy_show_photo",
+                      "Show photo on shared Career ID",
+                      profile.privacy_show_photo,
+                    ],
+                    [
+                      "privacy_show_salary",
+                      "Show expected salary on shared ID",
+                      profile.privacy_show_salary,
+                    ],
+                    [
+                      "privacy_show_email",
+                      "Show email on shared Career ID",
+                      profile.privacy_show_email,
+                    ],
+                  ]
+                : []),
               ["notify_proposals", "Proposal notifications", profile.notify_proposals],
               ["notify_messages", "Message notifications", profile.notify_messages],
             ].map(([key, label, val]) => (
@@ -411,77 +461,125 @@ function ProfilePage() {
         </section>
 
         <div className="mt-4 space-y-4 lg:mt-3">
-          <section className="rounded-xl border border-border bg-card p-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold">Professional details</h2>
-              <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-                <Pencil /> Edit
-              </Button>
-            </div>
-            <p className="mt-2 text-sm leading-relaxed text-foreground/85">
-              {profile.bio || "Add a short professional summary."}
-            </p>
-            <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-              {[
-                ["City", profile.city],
-                ["Highest qualification", profile.qualification],
-                [
-                  "Experience",
-                  `${profile.experience_years} year${profile.experience_years === 1 ? "" : "s"}`,
-                ],
-                ["Languages", profile.languages.join(", ")],
-              ].map(([k, v]) => (
-                <div key={k}>
-                  <dt className="text-muted-foreground">{k}</dt>
-                  <dd className="font-medium">{v || "—"}</dd>
+          {isEmployerOnly ? (
+            <>
+              <section className="rounded-xl border border-border bg-card p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold">Employer Hub &amp; Company Passports</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Publish transparent vacancies, verify your company identity, and shortlist
+                      candidates directly.
+                    </p>
+                  </div>
+                  <Building2 className="size-6 shrink-0 text-primary" aria-hidden />
                 </div>
-              ))}
-            </dl>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {profile.skills.map((s) => (
-                <span
-                  key={s}
-                  className="rounded-md bg-secondary px-2.5 py-1 text-xs font-medium text-primary"
-                >
-                  {s}
-                </span>
-              ))}
-            </div>
-            <p className="mt-3 text-xs text-muted-foreground">
-              Skills and details here are self-declared. Private to you: expected salary{" "}
-              {profile.expected_salary
-                ? `₹${profile.expected_salary.toLocaleString("en-IN")} / month`
-                : "not set"}
-              , preferred cities, work modes and industries.
-            </p>
-          </section>
-
-          {CATEGORIES.map((c) => {
-            const list = entries.filter((e) => e.category === c.id);
-            return (
-              <section key={c.id} className="rounded-xl border border-border bg-card p-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold">{c.label}</h2>
-                  <Button variant="ghost" size="sm" onClick={() => setAdding(c.id)}>
-                    <Plus /> Add
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button asChild size="sm">
+                    <Link to="/employer">Open Employer Hub</Link>
+                  </Button>
+                  <Button asChild size="sm" variant="outline">
+                    <Link to="/founding">Founding Employer Programme</Link>
                   </Button>
                 </div>
-                {list.length === 0 && (
-                  <p className="mt-1 text-sm text-muted-foreground">Nothing added yet.</p>
-                )}
-                <ul className="divide-y divide-border">
-                  {list.map((e) => (
-                    <EntryRow
-                      key={e.id}
-                      e={e}
-                      busy={entryAction.isPending}
-                      onAction={(op) => entryAction.mutate({ id: e.id, op })}
-                    />
-                  ))}
-                </ul>
               </section>
-            );
-          })}
+              <section className="rounded-xl border border-border bg-card p-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold">Account role &amp; contact details</h2>
+                  <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                    <Pencil /> Switch role / Edit
+                  </Button>
+                </div>
+                <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-muted-foreground">Using JOBOKA as</dt>
+                    <dd className="font-medium capitalize">{profile.account_type}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">City</dt>
+                    <dd className="font-medium">{profile.city || "—"}</dd>
+                  </div>
+                </dl>
+                {profile.bio && (
+                  <p className="mt-3 text-sm leading-relaxed text-foreground/85">{profile.bio}</p>
+                )}
+              </section>
+            </>
+          ) : (
+            <>
+              <section className="rounded-xl border border-border bg-card p-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold">Professional details</h2>
+                  <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                    <Pencil /> Edit
+                  </Button>
+                </div>
+                <p className="mt-2 text-sm leading-relaxed text-foreground/85">
+                  {profile.bio || "Add a short professional summary."}
+                </p>
+                <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                  {[
+                    ["City", profile.city],
+                    ["Highest qualification", profile.qualification],
+                    [
+                      "Experience",
+                      `${profile.experience_years} year${profile.experience_years === 1 ? "" : "s"}`,
+                    ],
+                    ["Languages", profile.languages.join(", ")],
+                  ].map(([k, v]) => (
+                    <div key={k}>
+                      <dt className="text-muted-foreground">{k}</dt>
+                      <dd className="font-medium">{v || "—"}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {profile.skills.map((s) => (
+                    <span
+                      key={s}
+                      className="rounded-md bg-secondary px-2.5 py-1 text-xs font-medium text-primary"
+                    >
+                      {s}
+                    </span>
+                  ))}
+                </div>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Skills and details here are self-declared. Private to you: expected salary{" "}
+                  {profile.expected_salary
+                    ? `₹${profile.expected_salary.toLocaleString("en-IN")} / month`
+                    : "not set"}
+                  , preferred cities, work modes and industries.
+                </p>
+              </section>
+
+              {CATEGORIES.map((c) => {
+                const list = entries.filter((e) => e.category === c.id);
+                return (
+                  <section key={c.id} className="rounded-xl border border-border bg-card p-4">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-base font-bold">{c.label}</h2>
+                      <Button variant="ghost" size="sm" onClick={() => setAdding(c.id)}>
+                        <Plus /> Add
+                      </Button>
+                    </div>
+                    {list.length === 0 && (
+                      <p className="mt-1 text-sm text-muted-foreground">Nothing added yet.</p>
+                    )}
+                    <ul className="divide-y divide-border">
+                      {list.map((e) => (
+                        <EntryRow
+                          key={e.id}
+                          e={e}
+                          busy={entryAction.isPending}
+                          onAction={(op) => entryAction.mutate({ id: e.id, op })}
+                        />
+                      ))}
+                    </ul>
+                  </section>
+                );
+              })}
+            </>
+          )}
 
           <section className="rounded-xl border border-border bg-card p-2 text-sm font-medium">
             <button
@@ -506,7 +604,7 @@ function ProfilePage() {
       <Sheet open={editing} onOpenChange={setEditing}>
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
           <SheetHeader>
-            <SheetTitle>Edit Career ID</SheetTitle>
+            <SheetTitle>{isEmployerOnly ? "Edit Employer Account" : "Edit Career ID"}</SheetTitle>
             <SheetDescription>Details you enter are shown as self-declared.</SheetDescription>
           </SheetHeader>
           {editing && (

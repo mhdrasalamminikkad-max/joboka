@@ -28,7 +28,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { useCandidate, useSession } from "@/hooks/use-session";
+import { useAccountRole, useCandidate, useSession } from "@/hooks/use-session";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { jobDetailQuery } from "@/lib/career-queries";
 import { formatINR } from "@/lib/joboka-types";
@@ -76,9 +76,11 @@ export const Route = createFileRoute("/jobs/$jobId")({
 function JobDetail() {
   const { job, company } = Route.useLoaderData();
   const session = useSession();
+  const { isSeeker, isPureEmployer } = useAccountRole();
   const candidate = useCandidate();
   const { saved, toggleSaved, sendProposal, proposals } = useWorkspace();
   const [tab, setTab] = useState<"overview" | "company" | "match">("overview");
+  const activeTab = !isSeeker && tab === "match" ? "overview" : tab;
   const [open, setOpen] = useState(false);
   const [intro, setIntro] = useState("");
   const [salary, setSalary] = useState(String(candidate.expectedSalary));
@@ -117,12 +119,14 @@ function JobDetail() {
       <div className="flex h-14 items-center px-4 lg:px-0">
         <BackButton fallback="/jobs" />
         <div className="ml-auto flex">
-          <IconButton
-            label={isSaved ? "Remove from saved" : "Save job"}
-            onClick={() => void toggleSaved(job.id)}
-          >
-            <Bookmark className={cn("size-5", isSaved && "fill-primary text-primary")} />
-          </IconButton>
+          {isSeeker && (
+            <IconButton
+              label={isSaved ? "Remove from saved" : "Save job"}
+              onClick={() => void toggleSaved(job.id)}
+            >
+              <Bookmark className={cn("size-5", isSaved && "fill-primary text-primary")} />
+            </IconButton>
+          )}
           <IconButton
             label="Share job"
             onClick={() => {
@@ -190,17 +194,26 @@ function JobDetail() {
             </div>
           </dl>
 
-          <div role="tablist" className="mt-5 grid grid-cols-3 border-b border-border">
-            {(["overview", "company", "match"] as const).map((t) => (
+          <div
+            role="tablist"
+            className={cn(
+              "mt-5 grid border-b border-border",
+              isSeeker ? "grid-cols-3" : "grid-cols-2",
+            )}
+          >
+            {(isSeeker
+              ? (["overview", "company", "match"] as const)
+              : (["overview", "company"] as const)
+            ).map((t) => (
               <button
                 key={t}
                 role="tab"
-                aria-selected={tab === t}
+                aria-selected={activeTab === t}
                 type="button"
                 onClick={() => setTab(t)}
                 className={cn(
                   "-mb-px h-11 border-b-2 text-sm font-medium capitalize",
-                  tab === t
+                  activeTab === t
                     ? "border-primary text-primary"
                     : "border-transparent text-muted-foreground",
                 )}
@@ -210,7 +223,7 @@ function JobDetail() {
             ))}
           </div>
 
-          {tab === "overview" && (
+          {activeTab === "overview" && (
             <div className="space-y-5 py-5">
               <section>
                 <h2 className="font-sans text-base font-semibold">Job description</h2>
@@ -275,7 +288,7 @@ function JobDetail() {
               </section>
             </div>
           )}
-          {tab === "company" && company && (
+          {activeTab === "company" && company && (
             <div className="space-y-3 py-5 text-sm">
               <p className="leading-relaxed">{company.about}</p>
               <dl className="divide-y divide-border rounded-xl border border-border bg-card">
@@ -294,7 +307,7 @@ function JobDetail() {
               </dl>
             </div>
           )}
-          {tab === "match" && (
+          {isSeeker && activeTab === "match" && (
             <div className="py-5">
               <div className="flex items-baseline gap-2">
                 <span className="font-display text-4xl font-bold text-primary">{match.score}%</span>
@@ -348,33 +361,48 @@ function JobDetail() {
           )}
         </div>
         <aside className="hidden lg:block">
-          <div className="sticky top-20 space-y-3 rounded-xl border border-border bg-card p-4">
-            <p className="text-sm text-muted-foreground">Your compatibility</p>
-            <p className="font-display text-3xl font-bold text-primary">{match.score}%</p>
-            <Button
-              size="lg"
-              className="w-full"
-              disabled={alreadySent}
-              onClick={() => setOpen(true)}
-            >
-              <Send /> {alreadySent ? "Proposal sent" : "Send Proposal"}
-            </Button>
-          </div>
+          {isPureEmployer ? (
+            <div className="sticky top-20 space-y-3 rounded-xl border border-border bg-card p-4">
+              <p className="text-sm font-semibold">Employer Account</p>
+              <p className="text-xs text-muted-foreground">
+                You are signed in as an Employer. Manage your own vacancies and inspect matched
+                candidates in Employer Hub.
+              </p>
+              <Button asChild size="lg" variant="outline" className="w-full">
+                <Link to="/employer">Open Employer Hub</Link>
+              </Button>
+            </div>
+          ) : (
+            <div className="sticky top-20 space-y-3 rounded-xl border border-border bg-card p-4">
+              <p className="text-sm text-muted-foreground">Your compatibility</p>
+              <p className="font-display text-3xl font-bold text-primary">{match.score}%</p>
+              <Button
+                size="lg"
+                className="w-full"
+                disabled={alreadySent}
+                onClick={() => setOpen(true)}
+              >
+                <Send /> {alreadySent ? "Proposal sent" : "Send Proposal"}
+              </Button>
+            </div>
+          )}
         </aside>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 flex gap-3 border-t border-border bg-card px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 lg:hidden">
-        <Link
-          to="/messages"
-          aria-label="Messages"
-          className="grid size-12 shrink-0 place-items-center rounded-[9px] border border-border"
-        >
-          <MessageSquare className="size-5" />
-        </Link>
-        <Button size="lg" className="flex-1" disabled={alreadySent} onClick={() => setOpen(true)}>
-          <Send /> {alreadySent ? "Proposal sent" : "Send Proposal"}
-        </Button>
-      </div>
+      {!isPureEmployer && (
+        <div className="fixed inset-x-0 bottom-0 z-30 flex gap-3 border-t border-border bg-card px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 lg:hidden">
+          <Link
+            to="/messages"
+            aria-label="Messages"
+            className="grid size-12 shrink-0 place-items-center rounded-[9px] border border-border"
+          >
+            <MessageSquare className="size-5" />
+          </Link>
+          <Button size="lg" className="flex-1" disabled={alreadySent} onClick={() => setOpen(true)}>
+            <Send /> {alreadySent ? "Proposal sent" : "Send Proposal"}
+          </Button>
+        </div>
+      )}
 
       <Dialog
         open={open}

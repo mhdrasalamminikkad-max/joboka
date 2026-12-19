@@ -24,12 +24,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { requireClerkAuthFn } from "@/lib/career-fns";
+import { ensureAuthenticatedRoute } from "@/lib/career-queries";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/messages")({
   validateSearch: z.object({ c: z.string().optional() }),
-  beforeLoad: async () => await requireClerkAuthFn(),
+  beforeLoad: async ({ context }) => await ensureAuthenticatedRoute(context.queryClient),
   head: () => ({
     meta: [
       { title: "Messages — Joboka" },

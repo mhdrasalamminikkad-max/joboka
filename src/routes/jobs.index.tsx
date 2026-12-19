@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/joboka/ui";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { PostJobDialog } from "@/components/joboka/PostJobDialog";
-import { useCandidate } from "@/hooks/use-session";
+import { useAccountRole, useCandidate } from "@/hooks/use-session";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { computeMatch } from "@/lib/matching";
 import { cn } from "@/lib/utils";
@@ -103,12 +103,13 @@ function Chip({
 
 function JobsPage() {
   const candidate = useCandidate();
+  const { isSeeker, isEmployer } = useAccountRole();
   const { jobs } = useWorkspace();
   const s = Route.useSearch();
   const navigate = Route.useNavigate();
   const set = (patch: Partial<z.infer<typeof schema>>) =>
     navigate({ to: ".", search: (prev) => ({ ...prev, ...patch, page: 1 }) });
-  const tab = s.tab ?? "all";
+  const tab = !isSeeker && s.tab === "recommended" ? "all" : (s.tab ?? "all");
 
   const results = useMemo(() => {
     const q = (s.q ?? "").toLowerCase();
@@ -189,14 +190,16 @@ function JobsPage() {
         back
         actions={
           <div className="flex items-center gap-1">
-            <PostJobDialog trigger={<Button size="sm">Post job</Button>} />
-            <Link
-              to="/saved"
-              aria-label="Saved jobs"
-              className="grid size-11 place-items-center rounded-lg hover:bg-muted"
-            >
-              <Bookmark className="size-5" />
-            </Link>
+            {isEmployer && <PostJobDialog trigger={<Button size="sm">Post job</Button>} />}
+            {isSeeker && (
+              <Link
+                to="/saved"
+                aria-label="Saved jobs"
+                className="grid size-11 place-items-center rounded-lg hover:bg-muted"
+              >
+                <Bookmark className="size-5" />
+              </Link>
+            )}
           </div>
         }
       />
@@ -211,13 +214,18 @@ function JobsPage() {
           <div
             role="tablist"
             aria-label="Job lists"
-            className="mt-3 grid grid-cols-3 gap-1 lg:mt-0 lg:max-w-md"
+            className={cn(
+              "mt-3 grid gap-1 lg:mt-0 lg:max-w-md",
+              isSeeker ? "grid-cols-3" : "grid-cols-2",
+            )}
           >
-            {[
-              ["all", "All Jobs"],
-              ["recommended", "Recommended"],
-              ["elite", "Elite"],
-            ].map(([v, l]) => (
+            {(
+              [
+                ["all", "All Jobs"],
+                ...(isSeeker ? ([["recommended", "Recommended"]] as const) : []),
+                ["elite", "Elite"],
+              ] as const
+            ).map(([v, l]) => (
               <button
                 key={v}
                 role="tab"
@@ -303,14 +311,14 @@ function JobsPage() {
                 className="h-10 bg-transparent font-medium outline-hidden"
               >
                 <option value="recent">Recent</option>
-                <option value="match">Best match</option>
+                {isSeeker && <option value="match">Best match</option>}
                 <option value="salary">Highest salary</option>
               </select>
             </label>
           </div>
           <div className="mt-2 grid gap-3 xl:grid-cols-2">
             {shown.map(({ j, score }) => (
-              <JobCard key={j.id} job={j} score={score} />
+              <JobCard key={j.id} job={j} {...(isSeeker ? { score } : {})} />
             ))}
           </div>
           {results.length === 0 && (
@@ -325,7 +333,13 @@ function JobsPage() {
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 {jobs.length === 0 ? (
-                  <PostJobDialog trigger={<Button size="sm">Post a job</Button>} />
+                  isEmployer ? (
+                    <PostJobDialog trigger={<Button size="sm">Post a job</Button>} />
+                  ) : (
+                    <Button asChild size="sm" variant="outline">
+                      <Link to="/home">Back to dashboard</Link>
+                    </Button>
+                  )
                 ) : (
                   <Button
                     variant="outline"

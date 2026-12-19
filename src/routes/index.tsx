@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/accordion";
 import { PostJobDialog } from "@/components/joboka/PostJobDialog";
 import { EnhancerHeroAnimation } from "@/components/joboka/EnhancerHeroAnimation";
+import { useAccountRole } from "@/hooks/use-session";
 import { useWorkspace } from "@/hooks/use-workspace";
 
 export const Route = createFileRoute("/")({
@@ -266,6 +267,7 @@ function Landing() {
 
 function OpportunitiesGrid() {
   const { jobs, isLoading } = useWorkspace();
+  const { isPureSeeker } = useAccountRole();
   const visible = jobs.filter((j) => !j.elite).slice(0, 6);
 
   if (isLoading) {
@@ -286,10 +288,23 @@ function OpportunitiesGrid() {
           Real roles published by verified Kerala employers appear here automatically.
         </p>
         <div className="mt-4 flex flex-wrap justify-center gap-3">
-          <PostJobDialog trigger={<Button size="sm">Post the first job</Button>} />
-          <Button asChild size="sm" variant="outline">
-            <Link to="/role">Complete your profile</Link>
-          </Button>
+          {isPureSeeker ? (
+            <>
+              <Button asChild size="sm">
+                <Link to="/profile">Complete your Career ID</Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link to="/feed">Career Feed</Link>
+              </Button>
+            </>
+          ) : (
+            <>
+              <PostJobDialog trigger={<Button size="sm">Post the first job</Button>} />
+              <Button asChild size="sm" variant="outline">
+                <Link to="/role">Complete your profile</Link>
+              </Button>
+            </>
+          )}
         </div>
       </div>
     );
