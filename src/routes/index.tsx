@@ -104,7 +104,7 @@ function Landing() {
   return (
     <div className="bg-background">
       <PublicHeader />
-      <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 pb-12 pt-10 md:grid-cols-[1.1fr_1fr] md:px-6 md:pt-16">
+      <section className="mx-auto grid max-w-7xl items-center gap-8 px-4 pb-12 pt-8 md:grid-cols-[0.95fr_1.15fr] md:gap-10 md:px-6 md:pt-14 lg:grid-cols-[0.9fr_1.25fr]">
         <div>
           <p className="text-sm font-semibold text-primary">Professional matchmaking for Kerala</p>
           <h1 className="mt-3 text-4xl font-bold leading-[1.1] text-foreground md:text-5xl">
@@ -156,7 +156,7 @@ function Landing() {
             </Button>
           </div>
         </div>
-        <div className="relative mx-auto w-full max-w-lg">
+        <div className="relative mx-auto w-full max-w-2xl md:max-w-none">
           <EnhancerHeroAnimation />
         </div>
       </section>

@@ -5,7 +5,7 @@
  */
 export function EnhancerHeroAnimation() {
   return (
-    <div className="relative mx-auto w-full max-w-[580px] select-none">
+    <div className="relative mx-auto w-full select-none">
       <style>{`
         .je-root {
           --je-dur: 10s;
@@ -340,8 +340,8 @@ export function EnhancerHeroAnimation() {
       `}</style>
 
       <svg
-        viewBox="0 0 660 470"
-        className="je-root h-auto w-full overflow-visible bg-transparent"
+        viewBox="4 76 636 360"
+        className="je-root block h-auto w-full overflow-hidden bg-transparent"
         role="img"
         aria-label="3D cartoon animation of a disappointed young professional walking into the Joboka Enhancer machine with Nothing achieved, being scanned by glowing green lights and sparkles, and emerging smiling in professional attire with Goals achieved and celebratory confetti."
       >
