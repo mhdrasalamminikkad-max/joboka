@@ -21,8 +21,8 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { PostJobDialog } from "@/components/joboka/PostJobDialog";
+import { EnhancerHeroAnimation } from "@/components/joboka/EnhancerHeroAnimation";
 import { useWorkspace } from "@/hooks/use-workspace";
-import hero from "@/assets/welcome_professional.jpg.asset.json";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -156,19 +156,8 @@ function Landing() {
             </Button>
           </div>
         </div>
-        <div className="relative mx-auto w-full max-w-md">
-          <div
-            className="absolute inset-x-6 bottom-0 top-10 rounded-[40%_60%_12px_12px] bg-primary/85"
-            aria-hidden
-          />
-          <img
-            src={hero.url}
-            alt="A young professional holding a laptop and smiling"
-            width={1104}
-            height={1472}
-            fetchPriority="high"
-            className="relative aspect-[3/4] w-full rounded-b-xl object-cover [mask-image:linear-gradient(to_bottom,black_80%,transparent)]"
-          />
+        <div className="relative mx-auto w-full max-w-lg">
+          <EnhancerHeroAnimation />
         </div>
       </section>
 
