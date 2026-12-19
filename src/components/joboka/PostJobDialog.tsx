@@ -104,10 +104,9 @@ export function PostJobDialog({ trigger }: { trigger: ReactNode }) {
           description: f.description.trim(),
         },
       });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["marketplace"] }),
-        qc.invalidateQueries({ queryKey: ["employer-workspace"] }),
-      ]);
+      void qc.invalidateQueries({ queryKey: ["marketplace"] });
+      void qc.invalidateQueries({ queryKey: ["employer-workspace"] });
+      void qc.invalidateQueries({ queryKey: ["employer-home"] });
       toast.success("Vacancy published to Joboka");
       setOpen(false);
     } catch (error) {

@@ -192,31 +192,117 @@ function ProfilePage() {
         qc.cancelQueries({ queryKey: ["session"] }),
       ]);
       const prevBundle = qc.getQueryData<typeof bundle>(["profile-bundle"]);
+      const prevSession = qc.getQueryData<{ profile: Profile } | null>(["session"]);
       qc.setQueryData<typeof bundle>(["profile-bundle"], (old) =>
         old ? { ...old, profile: { ...old.profile, ...values } } : old,
       );
-      return { prevBundle };
+      qc.setQueryData<{ profile: Profile } | null>(["session"], (old) =>
+        old ? { ...old, profile: { ...old.profile, ...values } } : old,
+      );
+      return { prevBundle, prevSession };
     },
     onSuccess: () => void refresh(),
     onError: (_err, _vars, ctx) => {
       if (ctx?.prevBundle) {
         qc.setQueryData(["profile-bundle"], ctx.prevBundle);
       }
+      if (ctx?.prevSession !== undefined) {
+        qc.setQueryData(["session"], ctx.prevSession);
+      }
       toast.error("Could not save. Please try again.");
+    },
+  });
+  const addEntry = useMutation({
+    mutationFn: async (input: {
+      category: CategoryId;
+      title: string;
+      organization: string;
+      period: string;
+      description: string;
+      link: string;
+    }) => await addCareerEntryFn({ data: input }),
+    onMutate: async (input) => {
+      await qc.cancelQueries({ queryKey: ["profile-bundle"] });
+      const prevBundle = qc.getQueryData<typeof bundle>(["profile-bundle"]);
+      const optId = `opt-${Date.now()}`;
+      const optimisticEntry: CareerEntry = {
+        id: optId,
+        user_id: userId,
+        category: input.category,
+        title: input.title,
+        organization: input.organization,
+        period: input.period,
+        description: input.description,
+        link: input.link,
+        verification_status: "self_declared",
+        verified_at: null,
+        created_at: new Date().toISOString(),
+      };
+      qc.setQueryData<typeof bundle>(["profile-bundle"], (old) =>
+        old ? { ...old, entries: [optimisticEntry, ...old.entries] } : old,
+      );
+      setAdding(null);
+      toast.success("Added to your Career ID");
+      return { prevBundle, optId };
+    },
+    onSuccess: (created, _vars, ctx) => {
+      if (created && ctx?.optId) {
+        qc.setQueryData<typeof bundle>(["profile-bundle"], (old) =>
+          old
+            ? {
+                ...old,
+                entries: old.entries.map((e) => (e.id === ctx.optId ? created : e)),
+              }
+            : old,
+        );
+      } else {
+        void qc.invalidateQueries({ queryKey: ["profile-bundle"] });
+      }
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prevBundle) {
+        qc.setQueryData(["profile-bundle"], ctx.prevBundle);
+      }
+      toast.error("Could not save entry. Please try again.");
     },
   });
   const entryAction = useMutation({
     mutationFn: async (a: { id: string; op: "delete" | "request" | "cancel" }) => {
+      if (a.id.startsWith("opt-")) return;
       await mutateCareerEntryFn({ data: a });
     },
-    onSuccess: (_d, a) => {
-      void refresh();
-      if (a.op === "request")
+    onMutate: async (a) => {
+      await qc.cancelQueries({ queryKey: ["profile-bundle"] });
+      const prevBundle = qc.getQueryData<typeof bundle>(["profile-bundle"]);
+      qc.setQueryData<typeof bundle>(["profile-bundle"], (old) => {
+        if (!old) return old;
+        if (a.op === "delete") {
+          return { ...old, entries: old.entries.filter((e) => e.id !== a.id) };
+        }
+        const nextStatus = a.op === "request" ? "pending" : "self_declared";
+        return {
+          ...old,
+          entries: old.entries.map((e) =>
+            e.id === a.id ? { ...e, verification_status: nextStatus } : e,
+          ),
+        };
+      });
+      if (a.op === "request") {
         toast.success("Verification requested", {
           description: "A JOBOKA reviewer will check this entry.",
         });
+      }
+      return { prevBundle };
     },
-    onError: () => toast.error("That did not work. Please try again."),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["profile-bundle"] });
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prevBundle) {
+        qc.setQueryData(["profile-bundle"], ctx.prevBundle);
+      }
+      toast.error("That did not work. Please try again.");
+    },
   });
 
   const copy = (text: string, what: string) => {
@@ -610,15 +696,12 @@ function ProfilePage() {
           {editing && (
             <DetailsForm
               profile={profile}
-              saving={patch.isPending}
-              onSave={(v) =>
-                patch.mutate(v, {
-                  onSuccess: () => {
-                    setEditing(false);
-                    toast.success("Career ID updated");
-                  },
-                })
-              }
+              saving={false}
+              onSave={(v) => {
+                setEditing(false);
+                toast.success("Career ID updated");
+                patch.mutate(v);
+              }}
             />
           )}
         </SheetContent>
@@ -629,11 +712,7 @@ function ProfilePage() {
           {adding && (
             <EntryForm
               category={adding}
-              userId={userId}
-              onDone={() => {
-                setAdding(null);
-                void refresh();
-              }}
+              onAdd={(values) => addEntry.mutate({ category: adding, ...values })}
             />
           )}
         </DialogContent>
@@ -650,15 +729,12 @@ function ProfilePage() {
           {autopilotOpen && (
             <AutopilotForm
               profile={profile}
-              saving={patch.isPending}
-              onSave={(v) =>
-                patch.mutate(v, {
-                  onSuccess: () => {
-                    setAutopilotOpen(false);
-                    toast.success("Career Autopilot updated");
-                  },
-                })
-              }
+              saving={false}
+              onSave={(v) => {
+                setAutopilotOpen(false);
+                toast.success("Career Autopilot updated");
+                patch.mutate(v);
+              }}
             />
           )}
         </SheetContent>
@@ -1032,12 +1108,16 @@ function AutopilotForm({
 
 function EntryForm({
   category,
-  userId,
-  onDone,
+  onAdd,
 }: {
   category: CategoryId;
-  userId: string;
-  onDone: () => void;
+  onAdd: (input: {
+    title: string;
+    organization: string;
+    period: string;
+    description: string;
+    link: string;
+  }) => void;
 }) {
   const label = CATEGORIES.find((c) => c.id === category)?.label ?? "Entry";
   const [f, setF] = useState({
@@ -1048,33 +1128,20 @@ function EntryForm({
     link: "",
   });
   const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) =>
     setF((p) => ({ ...p, [k]: e.target.value }));
-  const submit = async (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!f.title.trim()) return setErr("Add a title.");
     const link = f.link.trim();
     if (link && !/^https:\/\/\S+\.\S+$/.test(link)) return setErr("Links must start with https://");
-    setBusy(true);
-    try {
-      await addCareerEntryFn({
-        data: {
-          category,
-          title: f.title.trim(),
-          organization: f.organization.trim(),
-          period: f.period.trim(),
-          description: f.description.trim(),
-          link,
-        },
-      });
-    } catch {
-      setBusy(false);
-      return setErr("Could not save. Please try again.");
-    }
-    setBusy(false);
-    toast.success("Added to your Career ID");
-    onDone();
+    onAdd({
+      title: f.title.trim(),
+      organization: f.organization.trim(),
+      period: f.period.trim(),
+      description: f.description.trim(),
+      link,
+    });
   };
   return (
     <form onSubmit={(e) => void submit(e)} className="space-y-3">
@@ -1143,9 +1210,7 @@ function EntryForm({
       </label>
       {err && <p className="text-sm text-destructive">{err}</p>}
       <DialogFooter>
-        <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Add"}
-        </Button>
+        <Button type="submit">Add</Button>
       </DialogFooter>
     </form>
   );

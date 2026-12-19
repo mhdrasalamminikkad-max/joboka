@@ -205,7 +205,8 @@ async function ensureProfileForClerkUser(
   userId: string,
   preferredAccountType?: "seeker" | "employer" | "both",
 ): Promise<{ profile: JobokaProfileRow; email: string; imageUrl: string; isAdmin: boolean }> {
-  const { ensureJobokaSchema, generateCareerId, getDb } = await import("./db.server");
+  const { ensureJobokaSchema, generateCareerId, getDb, isBootstrapAdminEmail } =
+    await import("./db.server");
 
   await ensureJobokaSchema();
   const sql = getDb();
@@ -264,25 +265,60 @@ async function ensureProfileForClerkUser(
       returning *
     `;
     profile = inserted[0];
-  } else if (preferredAccountType && profile.account_type !== preferredAccountType) {
-    const updated = await sql<JobokaProfileRow[]>`
-      update joboka.profiles
-      set account_type = ${preferredAccountType}, updated_at = now()
-      where user_id = ${userId}
-      returning *
-    `;
-    profile = updated[0] ?? profile;
+  } else {
+    if (preferredAccountType && profile.account_type !== preferredAccountType) {
+      const updated = await sql<JobokaProfileRow[]>`
+        update joboka.profiles
+        set account_type = ${preferredAccountType}, updated_at = now()
+        where user_id = ${userId}
+        returning *
+      `;
+      profile = updated[0] ?? profile;
+    }
+    if (!profile.email) {
+      try {
+        const { clerkClient } = await import("@clerk/tanstack-react-start/server");
+        const user = await clerkClient().users.getUser(userId);
+        const primaryEmail =
+          user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId) ??
+          user.emailAddresses[0];
+        clerkEmail = primaryEmail?.emailAddress ?? "";
+        imageUrl = user.imageUrl ?? "";
+        if (clerkEmail) {
+          const updated = await sql<JobokaProfileRow[]>`
+            update joboka.profiles
+            set email = ${clerkEmail}, avatar_url = case when avatar_url = '' then ${imageUrl} else avatar_url end
+            where user_id = ${userId}
+            returning *
+          `;
+          profile = updated[0] ?? profile;
+        }
+      } catch {
+        // Ignore Clerk lookup failure
+      }
+    }
   }
 
   if (!profile) {
     throw new Error("Could not initialize profile.");
   }
 
+  const resolvedEmail = profile.email || clerkEmail;
+  let isAdmin = roleRows.length > 0;
+  if (!isAdmin && isBootstrapAdminEmail(resolvedEmail)) {
+    await sql`
+      insert into joboka.user_roles (user_id, role)
+      values (${userId}, 'admin')
+      on conflict do nothing
+    `;
+    isAdmin = true;
+  }
+
   return {
     profile,
-    email: profile.email || clerkEmail,
+    email: resolvedEmail,
     imageUrl: profile.avatar_url || imageUrl,
-    isAdmin: roleRows.length > 0,
+    isAdmin,
   };
 }
 
@@ -423,22 +459,24 @@ export const syncPendingRoleFn = createServerFn({ method: "POST" })
   });
 
 export const getProfileBundleFn = createServerFn({ method: "GET" }).handler(async () => {
-  const [{ auth }, { getDb }] = await Promise.all([
+  const [{ auth }, { ensureJobokaSchema, getDb }] = await Promise.all([
     import("@clerk/tanstack-react-start/server"),
     import("./db.server"),
   ]);
-  const { isAuthenticated, userId } = await auth();
+  const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
   if (!isAuthenticated || !userId) {
     throw redirect({ to: "/login" });
   }
-  const { profile, email, imageUrl, isAdmin } = await ensureProfileForClerkUser(userId);
   const sql = getDb();
-  const entries = await sql<JobokaCareerEntryRow[]>`
-    select * from joboka.career_entries
-    where user_id = ${userId}
-    order by created_at desc
-  `;
-  return { profile, entries, email, imageUrl, isAdmin };
+  const [{ profile, email, imageUrl, isAdmin }, entries] = await Promise.all([
+    ensureProfileForClerkUser(userId),
+    sql<JobokaCareerEntryRow[]>`
+      select * from joboka.career_entries
+      where user_id = ${userId}
+      order by created_at desc
+    `,
+  ]);
+  return { profile, entries: [...entries], email, imageUrl, isAdmin };
 });
 
 const profileUpdateSchema = z.object({
@@ -485,64 +523,63 @@ const profileUpdateSchema = z.object({
 export const updateProfileFn = createServerFn({ method: "POST" })
   .inputValidator(profileUpdateSchema)
   .handler(async ({ data }) => {
-    const [{ auth }, { getDb }, { enforceRateLimit }] = await Promise.all([
+    const [{ auth }, { ensureJobokaSchema, getDb }, { enforceRateLimit }] = await Promise.all([
       import("@clerk/tanstack-react-start/server"),
       import("./db.server"),
       import("./rate-limit.server"),
     ]);
-    const { isAuthenticated, userId } = await auth();
+    const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
     if (!isAuthenticated || !userId) {
       throw new Error("Unauthorized");
     }
     enforceRateLimit(userId, "update_profile", 30, 60_000);
-    const { profile: current } = await ensureProfileForClerkUser(userId);
     const sql = getDb();
 
-    const rows = await sql<JobokaProfileRow[]>`
+    const runUpdate = () => sql<JobokaProfileRow[]>`
       update joboka.profiles
       set
-        full_name = ${data.full_name ?? current.full_name},
-        headline = ${data.headline ?? current.headline},
-        city = ${data.city ?? current.city},
-        bio = ${data.bio ?? current.bio},
-        qualification = ${data.qualification ?? current.qualification},
-        experience_years = ${data.experience_years ?? current.experience_years},
-        skills = ${data.skills ?? current.skills},
-        languages = ${data.languages ?? current.languages},
-        expected_salary = ${
-          data.expected_salary !== undefined ? data.expected_salary : current.expected_salary
-        },
-        preferred_cities = ${data.preferred_cities ?? current.preferred_cities},
-        preferred_industries = ${data.preferred_industries ?? current.preferred_industries},
-        work_modes = ${data.work_modes ?? current.work_modes},
-        account_type = ${data.account_type ?? current.account_type},
-        availability_mode = ${data.availability_mode ?? current.availability_mode},
-        is_public = ${data.is_public ?? current.is_public},
-        avatar_url = ${data.avatar_url ?? current.avatar_url},
-        privacy_show_photo = ${data.privacy_show_photo ?? current.privacy_show_photo},
-        privacy_show_salary = ${data.privacy_show_salary ?? current.privacy_show_salary},
-        privacy_show_email = ${data.privacy_show_email ?? current.privacy_show_email},
-        autopilot_enabled = ${data.autopilot_enabled ?? current.autopilot_enabled},
-        autopilot_notifications = ${data.autopilot_notifications ?? current.autopilot_notifications},
-        desired_role = ${data.desired_role ?? current.desired_role},
-        company_characteristics = ${data.company_characteristics ?? current.company_characteristics},
-        career_goals = ${data.career_goals ?? current.career_goals},
-        required_benefits = ${data.required_benefits ?? current.required_benefits},
-        min_acceptable_salary = ${
-          data.min_acceptable_salary !== undefined
-            ? data.min_acceptable_salary
-            : current.min_acceptable_salary
-        },
-        excluded_employers = ${data.excluded_employers ?? current.excluded_employers},
-        notify_proposals = ${data.notify_proposals ?? current.notify_proposals},
-        notify_messages = ${data.notify_messages ?? current.notify_messages},
-        consent_marketing = ${data.consent_marketing ?? current.consent_marketing},
+        full_name = case when ${data.full_name !== undefined} then ${data.full_name ?? ""} else full_name end,
+        headline = case when ${data.headline !== undefined} then ${data.headline ?? ""} else headline end,
+        city = case when ${data.city !== undefined} then ${data.city ?? ""} else city end,
+        bio = case when ${data.bio !== undefined} then ${data.bio ?? ""} else bio end,
+        qualification = case when ${data.qualification !== undefined} then ${data.qualification ?? ""} else qualification end,
+        experience_years = case when ${data.experience_years !== undefined} then ${data.experience_years ?? 0} else experience_years end,
+        skills = case when ${data.skills !== undefined} then ${data.skills ?? []} else skills end,
+        languages = case when ${data.languages !== undefined} then ${data.languages ?? []} else languages end,
+        expected_salary = case when ${data.expected_salary !== undefined} then ${data.expected_salary ?? null} else expected_salary end,
+        preferred_cities = case when ${data.preferred_cities !== undefined} then ${data.preferred_cities ?? []} else preferred_cities end,
+        preferred_industries = case when ${data.preferred_industries !== undefined} then ${data.preferred_industries ?? []} else preferred_industries end,
+        work_modes = case when ${data.work_modes !== undefined} then ${data.work_modes ?? []} else work_modes end,
+        account_type = case when ${data.account_type !== undefined} then ${data.account_type ?? "seeker"} else account_type end,
+        availability_mode = case when ${data.availability_mode !== undefined} then ${data.availability_mode ?? "open"} else availability_mode end,
+        is_public = case when ${data.is_public !== undefined} then ${data.is_public ?? false} else is_public end,
+        avatar_url = case when ${data.avatar_url !== undefined} then ${data.avatar_url ?? ""} else avatar_url end,
+        privacy_show_photo = case when ${data.privacy_show_photo !== undefined} then ${data.privacy_show_photo ?? true} else privacy_show_photo end,
+        privacy_show_salary = case when ${data.privacy_show_salary !== undefined} then ${data.privacy_show_salary ?? false} else privacy_show_salary end,
+        privacy_show_email = case when ${data.privacy_show_email !== undefined} then ${data.privacy_show_email ?? false} else privacy_show_email end,
+        autopilot_enabled = case when ${data.autopilot_enabled !== undefined} then ${data.autopilot_enabled ?? false} else autopilot_enabled end,
+        autopilot_notifications = case when ${data.autopilot_notifications !== undefined} then ${data.autopilot_notifications ?? true} else autopilot_notifications end,
+        desired_role = case when ${data.desired_role !== undefined} then ${data.desired_role ?? ""} else desired_role end,
+        company_characteristics = case when ${data.company_characteristics !== undefined} then ${data.company_characteristics ?? []} else company_characteristics end,
+        career_goals = case when ${data.career_goals !== undefined} then ${data.career_goals ?? ""} else career_goals end,
+        required_benefits = case when ${data.required_benefits !== undefined} then ${data.required_benefits ?? []} else required_benefits end,
+        min_acceptable_salary = case when ${data.min_acceptable_salary !== undefined} then ${data.min_acceptable_salary ?? null} else min_acceptable_salary end,
+        excluded_employers = case when ${data.excluded_employers !== undefined} then ${data.excluded_employers ?? []} else excluded_employers end,
+        notify_proposals = case when ${data.notify_proposals !== undefined} then ${data.notify_proposals ?? true} else notify_proposals end,
+        notify_messages = case when ${data.notify_messages !== undefined} then ${data.notify_messages ?? true} else notify_messages end,
+        consent_marketing = case when ${data.consent_marketing !== undefined} then ${data.consent_marketing ?? false} else consent_marketing end,
         updated_at = now()
       where user_id = ${userId}
       returning *
     `;
 
-    return rows[0] ?? current;
+    let rows = await runUpdate();
+    if (rows.length === 0) {
+      await ensureProfileForClerkUser(userId);
+      rows = await runUpdate();
+    }
+
+    return rows[0];
   });
 
 const addEntrySchema = z.object({
@@ -570,20 +607,19 @@ const addEntrySchema = z.object({
 export const addCareerEntryFn = createServerFn({ method: "POST" })
   .inputValidator(addEntrySchema)
   .handler(async ({ data }) => {
-    const [{ auth }, { getDb }, { enforceRateLimit }] = await Promise.all([
+    const [{ auth }, { ensureJobokaSchema, getDb }, { enforceRateLimit }] = await Promise.all([
       import("@clerk/tanstack-react-start/server"),
       import("./db.server"),
       import("./rate-limit.server"),
     ]);
-    const { isAuthenticated, userId } = await auth();
+    const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
     if (!isAuthenticated || !userId) {
       throw new Error("Unauthorized");
     }
     enforceRateLimit(userId, "add_entry", 20, 60_000);
-    await ensureProfileForClerkUser(userId);
     const sql = getDb();
 
-    const rows = await sql<JobokaCareerEntryRow[]>`
+    const insertEntry = () => sql<JobokaCareerEntryRow[]>`
       insert into joboka.career_entries (
         user_id, category, title, organization, period, description, link
       ) values (
@@ -592,7 +628,18 @@ export const addCareerEntryFn = createServerFn({ method: "POST" })
       )
       returning *
     `;
-    return rows[0];
+
+    try {
+      const rows = await insertEntry();
+      return rows[0];
+    } catch (err) {
+      if (err && typeof err === "object" && "code" in err && err.code === "23503") {
+        await ensureProfileForClerkUser(userId);
+        const rows = await insertEntry();
+        return rows[0];
+      }
+      throw err;
+    }
   });
 
 export const mutateCareerEntryFn = createServerFn({ method: "POST" })
@@ -607,11 +654,10 @@ export const mutateCareerEntryFn = createServerFn({ method: "POST" })
       import("@clerk/tanstack-react-start/server"),
       import("./db.server"),
     ]);
-    const { isAuthenticated, userId } = await auth();
+    const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
     if (!isAuthenticated || !userId) {
       throw new Error("Unauthorized");
     }
-    await ensureJobokaSchema();
     const sql = getDb();
 
     if (data.op === "delete") {
@@ -798,34 +844,47 @@ const createJobSchema = z.object({
 export const createEmployerJobFn = createServerFn({ method: "POST" })
   .inputValidator(createJobSchema)
   .handler(async ({ data }) => {
-    const [{ auth }, { getDb }, { enforceRateLimit }] = await Promise.all([
+    const [{ auth }, { ensureJobokaSchema, getDb }, { enforceRateLimit }] = await Promise.all([
       import("@clerk/tanstack-react-start/server"),
       import("./db.server"),
       import("./rate-limit.server"),
     ]);
-    const { isAuthenticated, userId } = await auth();
+    const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
     if (!isAuthenticated || !userId) {
       throw new Error("Sign in required to publish a vacancy.");
     }
     enforceRateLimit(userId, "create_job", 10, 60_000);
-    const { profile } = await ensureProfileForClerkUser(userId);
-    if (profile.account_type === "seeker") {
+    const sql = getDb();
+
+    const [profileRows, existingCompany] = await Promise.all([
+      sql<{ account_type: string }[]>`
+        select account_type from joboka.profiles where user_id = ${userId} limit 1
+      `,
+      sql<JobokaCompanyRow[]>`
+        select * from joboka.companies
+        where owner_user_id = ${userId} and lower(name) = ${data.companyName.toLowerCase()}
+        limit 1
+      `,
+    ]);
+    if (profileRows[0]?.account_type === "seeker") {
       throw new Error(
         "Job Seeker accounts cannot publish vacancies. Switch your account role to Employer or Both in Profile.",
       );
     }
-    const sql = getDb();
+    if (profileRows.length === 0) {
+      const { profile } = await ensureProfileForClerkUser(userId);
+      if (profile.account_type === "seeker") {
+        throw new Error(
+          "Job Seeker accounts cannot publish vacancies. Switch your account role to Employer or Both in Profile.",
+        );
+      }
+    }
 
     const slugBase = data.companyName
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
       .slice(0, 32);
-    const existingCompany = await sql<JobokaCompanyRow[]>`
-      select * from joboka.companies
-      where owner_user_id = ${userId} and lower(name) = ${data.companyName.toLowerCase()}
-      limit 1
-    `;
 
     let companyId = existingCompany[0]?.id;
     if (!companyId) {
@@ -1024,11 +1083,10 @@ export const toggleSavedJobFn = createServerFn({ method: "POST" })
       import("@clerk/tanstack-react-start/server"),
       import("./db.server"),
     ]);
-    const { isAuthenticated, userId } = await auth();
+    const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
     if (!isAuthenticated || !userId) {
       throw new Error("Sign in to save jobs.");
     }
-    await ensureJobokaSchema();
     const sql = getDb();
 
     const rows = await sql<{ saved: boolean }[]>`
@@ -1066,12 +1124,11 @@ export const sendProposalFn = createServerFn({ method: "POST" })
       import("./db.server"),
       import("./rate-limit.server"),
     ]);
-    const { isAuthenticated, userId } = await auth();
+    const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
     if (!isAuthenticated || !userId) {
       return { ok: false as const, reason: "Please sign in to send a proposal." };
     }
     enforceRateLimit(userId, "send_proposal", 15, 60_000);
-    await ensureJobokaSchema();
     const sql = getDb();
 
     const [profileRows, existing, companyRows] = await Promise.all([
@@ -1148,11 +1205,10 @@ export const updateProposalStatusFn = createServerFn({ method: "POST" })
       import("@clerk/tanstack-react-start/server"),
       import("./db.server"),
     ]);
-    const { isAuthenticated, userId } = await auth();
+    const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
     if (!isAuthenticated || !userId) {
       throw new Error("Unauthorized");
     }
-    await ensureJobokaSchema();
     const sql = getDb();
 
     const nextStage: PipelineStage = data.status === "ACCEPTED" ? "shortlisted" : "not_selected";
@@ -1218,12 +1274,11 @@ export const sendChatMessageFn = createServerFn({ method: "POST" })
       import("./db.server"),
       import("./rate-limit.server"),
     ]);
-    const { isAuthenticated, userId } = await auth();
+    const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
     if (!isAuthenticated || !userId) {
       throw new Error("Unauthorized");
     }
     enforceRateLimit(userId, "send_message", 40, 60_000);
-    await ensureJobokaSchema();
     const sql = getDb();
 
     const convs = await sql<JobokaConversationRow[]>`
@@ -1277,11 +1332,10 @@ export const updateInterviewStatusFn = createServerFn({ method: "POST" })
       import("@clerk/tanstack-react-start/server"),
       import("./db.server"),
     ]);
-    const { isAuthenticated, userId } = await auth();
+    const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
     if (!isAuthenticated || !userId) {
       throw new Error("Unauthorized");
     }
-    await ensureJobokaSchema();
     const sql = getDb();
 
     const convs = await sql<JobokaConversationRow[]>`

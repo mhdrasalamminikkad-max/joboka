@@ -288,16 +288,7 @@ export async function ensureJobokaSchema(): Promise<void> {
   const sql = getDb();
   schemaPromise = (async () => {
     const check = await sql<{ ready: boolean }[]>`
-      select (
-        to_regclass('joboka.user_notifications') is not null
-        and to_regclass('joboka.admin_audit_logs') is not null
-        and exists (
-          select 1 from information_schema.columns
-          where table_schema = 'joboka'
-            and table_name = 'profiles'
-            and column_name = 'account_status'
-        )
-      ) as ready
+      select to_regclass('joboka.admin_audit_logs') is not null as ready
     `;
     if (check[0]?.ready) {
       schemaReady = true;
@@ -641,4 +632,17 @@ export async function ensureJobokaSchema(): Promise<void> {
 
 export function generateCareerId(): string {
   return `JBK-${randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+}
+
+const DEFAULT_ADMIN_EMAILS = new Set(["mhdrasalamminikkad@gmail.com"]);
+
+export function isBootstrapAdminEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  if (DEFAULT_ADMIN_EMAILS.has(normalized)) return true;
+  const extra = (process.env["JOBOKA_ADMIN_EMAILS"] ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return extra.includes(normalized);
 }

@@ -15,19 +15,32 @@ import type {
 } from "./db.server";
 
 async function requireAdminActor() {
-  const [{ auth }, { ensureJobokaSchema, getDb }] = await Promise.all([
+  const [{ auth }, { ensureJobokaSchema, getDb, isBootstrapAdminEmail }] = await Promise.all([
     import("@clerk/tanstack-react-start/server"),
     import("./db.server"),
   ]);
-  const { isAuthenticated, userId } = await auth();
+  const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
   if (!isAuthenticated || !userId) throw new Error("Unauthorized");
-  await ensureJobokaSchema();
   const sql = getDb();
 
-  const roles = await sql<{ role: string }[]>`
+  const initialRoles = await sql<{ role: string }[]>`
     select role from joboka.user_roles
     where user_id = ${userId} and role in ('admin', 'moderator')
   `;
+  let roles: Array<{ role: string }> = [...initialRoles];
+  if (roles.length === 0) {
+    const profileRows = await sql<{ email: string }[]>`
+      select email from joboka.profiles where user_id = ${userId} limit 1
+    `;
+    if (isBootstrapAdminEmail(profileRows[0]?.email)) {
+      await sql`
+        insert into joboka.user_roles (user_id, role)
+        values (${userId}, 'admin')
+        on conflict do nothing
+      `;
+      roles = [{ role: "admin" }];
+    }
+  }
   if (roles.length === 0) {
     throw new Error("Admin access required.");
   }
