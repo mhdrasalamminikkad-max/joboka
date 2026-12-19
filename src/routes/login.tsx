@@ -1,5 +1,14 @@
 import { SignIn, SignUp, useAuth } from "@clerk/tanstack-react-start";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+  ArrowLeft,
+  Building2,
+  CheckCircle2,
+  ShieldCheck,
+  Sparkles,
+  User,
+  Users,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { Logo } from "@/components/joboka/Logo";
@@ -15,9 +24,9 @@ export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
       { title: "Sign in — Joboka" },
-      { name: "description", content: "Sign in to Joboka to continue to your account." },
+      { name: "description", content: "Sign in or create your Joboka Career ID account." },
       { property: "og:title", content: "Sign in — Joboka" },
-      { property: "og:description", content: "Welcome back to Joboka." },
+      { property: "og:description", content: "Welcome to Joboka — Your Career. Your Match." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
@@ -29,13 +38,30 @@ export const Route = createFileRoute("/login")({
 const clerkAppearance = {
   variables: {
     colorPrimary: "#073C35",
-    borderRadius: "9px",
+    colorText: "#18221E",
+    colorTextSecondary: "#5A6B64",
+    colorBackground: "#FFFFFF",
+    colorInputBackground: "#F8FBF9",
+    colorInputText: "#18221E",
+    borderRadius: "10px",
+    fontFamily: '"Inter", system-ui, sans-serif',
   },
   elements: {
     rootBox: "w-full",
-    card: "shadow-none border border-border rounded-2xl w-full bg-card",
-    socialButtonsBlockButton: "h-11 rounded-[9px]",
-    formButtonPrimary: "h-11 rounded-[9px] bg-[#073C35] hover:bg-[#052e29]",
+    cardBox: "w-full shadow-none",
+    card: "w-full shadow-none border border-border rounded-2xl bg-card p-6",
+    headerTitle: "font-display text-xl font-bold tracking-tight text-foreground",
+    headerSubtitle: "text-sm text-muted-foreground",
+    socialButtonsBlockButton:
+      "h-11 rounded-[10px] border border-border bg-background hover:bg-secondary/60 text-sm font-medium shadow-none",
+    dividerLine: "bg-border",
+    dividerText: "text-xs text-muted-foreground",
+    formFieldLabel: "text-xs font-semibold text-foreground",
+    formFieldInput:
+      "h-11 rounded-[10px] border border-input bg-background text-sm focus:border-primary focus:ring-primary/20",
+    formButtonPrimary:
+      "h-11 rounded-[10px] bg-[#073C35] hover:bg-[#052e29] text-sm font-semibold shadow-none",
+    footerActionLink: "text-primary font-semibold hover:text-primary-dark",
   },
 };
 
@@ -46,10 +72,14 @@ function SignedInRedirect() {
   }, [navigate]);
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-6 text-center">
-      <p className="text-sm text-muted-foreground">You are signed in. Opening your workspace…</p>
-      <Button asChild className="mt-4">
-        <Link to="/home">Continue to Joboka</Link>
+    <div className="rounded-2xl border border-border bg-card p-8 text-center shadow-xs">
+      <div className="mx-auto grid size-12 place-items-center rounded-full bg-secondary text-primary">
+        <CheckCircle2 className="size-6" />
+      </div>
+      <h2 className="mt-4 text-lg font-bold">You&apos;re signed in</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Opening your Joboka workspace…</p>
+      <Button asChild className="mt-5 w-full">
+        <Link to="/home">Continue to Dashboard</Link>
       </Button>
     </div>
   );
@@ -60,8 +90,12 @@ function ClerkAuthCard({ signup }: { signup: boolean }) {
 
   if (!isLoaded) {
     return (
-      <div className="rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-        Loading secure Clerk sign-in…
+      <div className="space-y-3 rounded-2xl border border-border bg-card p-6">
+        <div className="h-5 w-36 animate-pulse rounded-md bg-muted" />
+        <div className="h-4 w-52 animate-pulse rounded-md bg-muted/70" />
+        <div className="mt-4 h-11 w-full animate-pulse rounded-[10px] bg-muted" />
+        <div className="h-11 w-full animate-pulse rounded-[10px] bg-muted/80" />
+        <div className="h-11 w-full animate-pulse rounded-[10px] bg-primary/20" />
       </div>
     );
   }
@@ -88,9 +122,27 @@ function ClerkAuthCard({ signup }: { signup: boolean }) {
 }
 
 const ROLE_OPTIONS = [
-  { id: "seeker", label: "Job Seeker" },
-  { id: "employer", label: "Employer" },
-  { id: "both", label: "Both" },
+  { id: "seeker", label: "Job Seeker", hint: "Find roles & matches", icon: User },
+  { id: "employer", label: "Employer", hint: "Hire directly", icon: Building2 },
+  { id: "both", label: "Both", hint: "Seek & hire", icon: Users },
+] as const;
+
+const WORKFLOW_STEPS = [
+  {
+    n: "01",
+    t: "Sign in or choose your role",
+    d: "Continue with Google or email in seconds as a professional, employer, or both.",
+  },
+  {
+    n: "02",
+    t: "Build your permanent Career ID",
+    d: "Keep verified credentials, skills, and private salary preferences under your control.",
+  },
+  {
+    n: "03",
+    t: "Match directly — zero agents",
+    d: "Two-way proposals and private interviews unlock only when both sides accept.",
+  },
 ] as const;
 
 function Login() {
@@ -118,89 +170,173 @@ function Login() {
   }, [pickedRole]);
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-8">
-      <div className="mb-5 flex w-full max-w-[420px] items-center justify-between">
-        <Link to="/" aria-label="Joboka home">
-          <Logo />
-        </Link>
-        <Link to="/" className="text-sm font-medium text-muted-foreground hover:text-primary">
-          Back to home
-        </Link>
-      </div>
-
-      <div className="w-full max-w-[420px] space-y-4">
-        <div
-          role="tablist"
-          aria-label="Authentication mode"
-          className="grid grid-cols-2 rounded-xl border border-border bg-card p-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!signup}
-            onClick={() => void navigate({ to: "/login", search: {} })}
-            className={cn(
-              "h-10 rounded-lg text-sm font-semibold transition-colors",
-              !signup ? "bg-primary text-primary-foreground" : "text-muted-foreground",
-            )}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={signup}
-            onClick={() =>
-              void navigate({ to: "/login", search: { mode: "signup", role: pickedRole } })
-            }
-            className={cn(
-              "h-10 rounded-lg text-sm font-semibold transition-colors",
-              signup ? "bg-primary text-primary-foreground" : "text-muted-foreground",
-            )}
-          >
-            Create Account
-          </button>
+    <div className="min-h-dvh bg-background lg:grid lg:grid-cols-[minmax(380px,0.92fr)_1.08fr]">
+      {/* Brand & Workflow Panel (Desktop) */}
+      <aside className="hidden flex-col justify-between bg-[radial-gradient(circle_at_top_left,#0C6F52,#073C35_68%)] p-10 text-primary-foreground lg:flex xl:p-14">
+        <div className="flex items-center justify-between">
+          <Link to="/" aria-label="Joboka home">
+            <Logo light />
+          </Link>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-primary-foreground/90">
+            <ShieldCheck className="size-3.5 text-[#A5EB6E]" aria-hidden />
+            Verified Ecosystem
+          </span>
         </div>
 
-        {signup && (
-          <div className="rounded-xl border border-border bg-card p-3">
-            <p className="text-xs font-semibold text-muted-foreground">I am joining JOBOKA as</p>
-            <div className="mt-2 grid grid-cols-3 gap-1.5">
-              {ROLE_OPTIONS.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => setPickedRole(r.id)}
-                  className={cn(
-                    "h-9 rounded-lg border text-xs font-semibold transition-colors",
-                    pickedRole === r.id
-                      ? "border-primary bg-secondary text-primary"
-                      : "border-border text-muted-foreground hover:bg-muted",
-                  )}
-                >
-                  {r.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {!clerkReady ? (
-          <div className="rounded-2xl border border-border bg-card p-6 text-center text-sm">
-            <h1 className="text-lg font-bold">Authentication setup incomplete</h1>
-            <p className="mt-2 text-muted-foreground">
-              Clerk sign-in requires a valid publishable key (<code>pk_live_...</code> or{" "}
-              <code>pk_test_...</code>) in <code>NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY</code> or{" "}
-              <code>VITE_CLERK_PUBLISHABLE_KEY</code>.
+        <div className="my-auto max-w-md space-y-7 py-8">
+          <div>
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#B9E38A]">
+              <Sparkles className="size-3.5" aria-hidden />
+              Your Career. Your Match.
             </p>
-            <Button asChild variant="outline" className="mt-4">
-              <Link to="/jobs">Browse public jobs</Link>
-            </Button>
+            <h1 className="mt-2 font-display text-3xl font-bold leading-tight text-white xl:text-4xl">
+              Direct careers built on mutual trust.
+            </h1>
+            <p className="mt-3 text-sm leading-relaxed text-primary-foreground/80">
+              One permanent Career ID for professionals and a transparent Company Passport for
+              direct employers — no placement fees, no cold spam.
+            </p>
           </div>
-        ) : (
-          <ClerkAuthCard signup={signup} />
-        )}
-      </div>
+
+          <ol className="space-y-4">
+            {WORKFLOW_STEPS.map((step) => (
+              <li
+                key={step.n}
+                className="flex gap-3.5 rounded-xl border border-white/10 bg-white/5 p-3.5 backdrop-blur-xs"
+              >
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#7CC04B]/20 font-display text-xs font-bold text-[#B9E38A]">
+                  {step.n}
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-white">{step.t}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-primary-foreground/75">
+                    {step.d}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        <p className="text-xs text-primary-foreground/65">
+          Zero external recruitment agents · Protected privacy controls · Made in Kerala
+        </p>
+      </aside>
+
+      {/* Clean Authentication Column */}
+      <main className="flex min-h-dvh flex-col items-center justify-center px-4 py-8 sm:px-6">
+        <div className="w-full max-w-[420px] space-y-5">
+          <div className="flex items-center justify-between">
+            <Link to="/" aria-label="Joboka home" className="lg:hidden">
+              <Logo size="sm" />
+            </Link>
+            <Link
+              to="/"
+              className="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+            >
+              <ArrowLeft className="size-4" aria-hidden />
+              Back to home
+            </Link>
+          </div>
+
+          <div>
+            <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
+              {signup ? "Create your account" : "Welcome back"}
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {signup
+                ? "Pick your primary role and continue with Google or email."
+                : "Sign in to access your Career ID, proposals, and messages."}
+            </p>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Authentication mode"
+            className="grid grid-cols-2 rounded-xl border border-border bg-muted/50 p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!signup}
+              onClick={() => void navigate({ to: "/login", search: {} })}
+              className={cn(
+                "h-10 rounded-lg text-sm font-semibold transition-all",
+                !signup
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={signup}
+              onClick={() =>
+                void navigate({ to: "/login", search: { mode: "signup", role: pickedRole } })
+              }
+              className={cn(
+                "h-10 rounded-lg text-sm font-semibold transition-all",
+                signup
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Create Account
+            </button>
+          </div>
+
+          {signup && (
+            <div className="grid grid-cols-3 gap-2">
+              {ROLE_OPTIONS.map((r) => {
+                const Icon = r.icon;
+                const active = pickedRole === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setPickedRole(r.id)}
+                    className={cn(
+                      "flex flex-col items-start rounded-xl border p-2.5 text-left transition-all",
+                      active
+                        ? "border-primary bg-secondary/70 text-primary ring-1 ring-primary/30"
+                        : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden />
+                    <span className="mt-1.5 text-xs font-semibold text-foreground">{r.label}</span>
+                    <span className="text-[11px] leading-tight text-muted-foreground">
+                      {r.hint}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {!clerkReady ? (
+            <div className="rounded-2xl border border-border bg-card p-6 text-center text-sm">
+              <h3 className="text-base font-bold">Authentication setup incomplete</h3>
+              <p className="mt-2 text-muted-foreground">
+                Clerk sign-in requires a valid publishable key (<code>pk_live_...</code> or{" "}
+                <code>pk_test_...</code>) in <code>NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY</code> or{" "}
+                <code>VITE_CLERK_PUBLISHABLE_KEY</code>.
+              </p>
+              <Button asChild variant="outline" className="mt-4">
+                <Link to="/jobs">Browse public jobs</Link>
+              </Button>
+            </div>
+          ) : (
+            <ClerkAuthCard signup={signup} />
+          )}
+
+          <p className="text-center text-xs text-muted-foreground">
+            Protected by Clerk authentication. By continuing, you agree to Joboka&apos;s zero-agent
+            direct hiring principles.
+          </p>
+        </div>
+      </main>
     </div>
   );
 }

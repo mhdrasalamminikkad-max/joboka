@@ -1,9 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
+import { EnhancerHeroAnimation } from "@/components/joboka/EnhancerHeroAnimation";
 import { Logo } from "@/components/joboka/Logo";
 import { cn } from "@/lib/utils";
-import hero from "@/assets/welcome_professional.jpg.asset.json";
 
 export const Route = createFileRoute("/welcome")({
   head: () => ({
@@ -77,17 +77,8 @@ function Welcome() {
             Skip
           </Link>
         </div>
-        <div className="relative mt-2 h-[48dvh] md:mt-0 md:h-auto md:w-1/2 md:pt-16">
-          <div
-            className="absolute -left-10 top-6 h-[90%] w-[85%] rounded-[50%_50%_45%_55%/60%_40%_60%_40%] bg-primary/80"
-            aria-hidden
-          />
-          <img
-            src={hero.url}
-            alt="A smiling young professional holding a laptop"
-            fetchPriority="high"
-            className="relative ml-auto h-full w-[85%] object-cover object-top [mask-image:linear-gradient(to_bottom,black_75%,transparent)]"
-          />
+        <div className="relative mt-2 flex items-center justify-center px-3 md:mt-0 md:w-1/2 md:pt-16">
+          <EnhancerHeroAnimation />
         </div>
         <div className="flex flex-1 flex-col px-6 pb-8 md:justify-center md:px-10 md:pt-16">
           <h1 className="text-[28px] font-bold leading-tight md:text-4xl">{s.h}</h1>
