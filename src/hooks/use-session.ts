@@ -12,25 +12,48 @@ export const PENDING_ROLE_STORAGE_KEY = "joboka_pending_role";
 export function useSession() {
   const query = useQuery(sessionQuery);
   const qc = useQueryClient();
+  const sessionData = query.data;
 
   useEffect(() => {
-    if (!query.data || query.data.dbConnected === false || typeof window === "undefined") return;
+    if (!sessionData || sessionData.dbConnected === false || typeof window === "undefined") return;
     try {
-      const pending = window.sessionStorage.getItem(PENDING_ROLE_STORAGE_KEY);
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlRole = urlParams.get("role");
+      const pending =
+        urlRole === "seeker" || urlRole === "employer" || urlRole === "both"
+          ? urlRole
+          : window.sessionStorage.getItem(PENDING_ROLE_STORAGE_KEY) ||
+            window.localStorage.getItem(PENDING_ROLE_STORAGE_KEY);
       if (pending === "seeker" || pending === "employer" || pending === "both") {
         window.sessionStorage.removeItem(PENDING_ROLE_STORAGE_KEY);
-        if (query.data.profile.account_type !== pending) {
+        window.localStorage.removeItem(PENDING_ROLE_STORAGE_KEY);
+        if (urlRole) {
+          urlParams.delete("role");
+          const clean =
+            window.location.pathname +
+            (urlParams.toString() ? `?${urlParams.toString()}` : "") +
+            window.location.hash;
+          window.history.replaceState(window.history.state, "", clean);
+        }
+        if (sessionData.profile.account_type !== pending) {
+          qc.setQueryData<typeof sessionData>(["session"], (old) =>
+            old ? { ...old, profile: { ...old.profile, account_type: pending } } : old,
+          );
           void syncPendingRoleFn({ data: { accountType: pending } }).then(() =>
-            qc.invalidateQueries({ queryKey: ["session"] }),
+            Promise.all([
+              qc.invalidateQueries({ queryKey: ["session"] }),
+              qc.invalidateQueries({ queryKey: ["profile-bundle"] }),
+              qc.invalidateQueries({ queryKey: ["employer-workspace"] }),
+            ]),
           );
         }
       }
     } catch {
       // Ignore storage errors
     }
-  }, [qc, query.data]);
+  }, [qc, sessionData]);
 
-  return query.data ?? null;
+  return sessionData ?? null;
 }
 
 /** Matching input: the member's own Career ID when signed in, empty guest profile otherwise. */

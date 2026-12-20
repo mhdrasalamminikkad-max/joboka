@@ -83,7 +83,10 @@ function PublicCareerId() {
                 />
               )}
               <div>
-                <h1 className="text-3xl font-bold">{data.full_name || "JOBOKA professional"}</h1>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-3xl font-bold">{data.full_name || "JOBOKA professional"}</h1>
+                  {data.verified && <VerifiedBadge />}
+                </div>
                 {data.headline && (
                   <p className="mt-1 text-lg text-muted-foreground">{data.headline}</p>
                 )}
@@ -128,16 +131,7 @@ function PublicCareerId() {
                   <ul className="mt-2 space-y-3">
                     {list.map((e) => (
                       <li key={e.id} className="text-sm">
-                        <p className="flex flex-wrap items-center gap-2 font-semibold">
-                          {e.title}
-                          {e.verified ? (
-                            <VerifiedBadge />
-                          ) : (
-                            <span className="text-xs font-normal text-muted-foreground">
-                              Self-declared
-                            </span>
-                          )}
-                        </p>
+                        <p className="font-semibold">{e.title}</p>
                         <p className="text-muted-foreground">
                           {[e.organization, e.period].filter(Boolean).join(" · ")}
                         </p>
@@ -159,9 +153,8 @@ function PublicCareerId() {
               );
             })}
             <p className="mt-8 border-t border-border pt-4 text-xs text-muted-foreground">
-              Entries marked Verified were checked by a JOBOKA reviewer. Everything else is
-              self-declared by the professional. Contact details are shared only after a mutual
-              match.
+              Verified Career IDs have completed profile verification on JOBOKA. Contact details are
+              shared only after a mutual match.
             </p>
           </article>
         )}

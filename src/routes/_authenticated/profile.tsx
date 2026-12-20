@@ -40,7 +40,6 @@ import {
   AVAILABILITY,
   CATEGORIES,
   QUALIFICATIONS,
-  VERIFICATION_LABEL,
   WORK_MODES,
   completion,
   initials,
@@ -54,6 +53,7 @@ import {
   exportMyDataFn,
   mutateCareerEntryFn,
   updateProfileFn,
+  verifyProfileNowFn,
 } from "@/lib/career-fns";
 
 export const Route = createFileRoute("/_authenticated/profile")({
@@ -79,15 +79,6 @@ export const Route = createFileRoute("/_authenticated/profile")({
 });
 
 const field = "mt-1.5 h-11 w-full rounded-[9px] border border-input bg-card px-3 text-sm";
-
-function StatusBadge({ status }: { status: string }) {
-  if (status === "verified") return <VerifiedBadge />;
-  return (
-    <span className="inline-flex rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground">
-      {VERIFICATION_LABEL[status] ?? status}
-    </span>
-  );
-}
 
 function ProfilePage() {
   const { userId } = Route.useRouteContext();
@@ -304,6 +295,54 @@ function ProfilePage() {
       toast.error("That did not work. Please try again.");
     },
   });
+  const verifyNow = useMutation({
+    mutationFn: () => verifyProfileNowFn(),
+    onMutate: async () => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: ["profile-bundle"] }),
+        qc.cancelQueries({ queryKey: ["session"] }),
+      ]);
+      const prevBundle = qc.getQueryData<typeof bundle>(["profile-bundle"]);
+      const prevSession = qc.getQueryData<{ profile: Profile } | null>(["session"]);
+      const nowIso = new Date().toISOString();
+      qc.setQueryData<typeof bundle>(["profile-bundle"], (old) =>
+        old
+          ? {
+              ...old,
+              profile: {
+                ...old.profile,
+                profile_verification_status: "verified",
+                profile_verified_at: nowIso,
+              },
+            }
+          : old,
+      );
+      qc.setQueryData<{ profile: Profile } | null>(["session"], (old) =>
+        old
+          ? {
+              ...old,
+              profile: {
+                ...old.profile,
+                profile_verification_status: "verified",
+                profile_verified_at: nowIso,
+              },
+            }
+          : old,
+      );
+      toast.success("Career ID verified");
+      return { prevBundle, prevSession };
+    },
+    onSuccess: () => void refresh(),
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prevBundle) {
+        qc.setQueryData(["profile-bundle"], ctx.prevBundle);
+      }
+      if (ctx?.prevSession !== undefined) {
+        qc.setQueryData(["session"], ctx.prevSession);
+      }
+      toast.error(err instanceof Error ? err.message : "Could not verify profile yet.");
+    },
+  });
 
   const copy = (text: string, what: string) => {
     void navigator.clipboard?.writeText(text);
@@ -345,9 +384,14 @@ function ProfilePage() {
                 </span>
               )}
               <div className="min-w-0">
-                <h2 className="truncate text-xl font-bold">
-                  {profile.full_name || "Add your name"}
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="truncate text-xl font-bold">
+                    {profile.full_name || "Add your name"}
+                  </h2>
+                  {!isEmployerOnly && profile.profile_verification_status === "verified" && (
+                    <VerifiedBadge />
+                  )}
+                </div>
                 <p className="truncate text-muted-foreground">
                   {profile.headline ||
                     (isEmployerOnly ? "Employer / Hiring Manager" : "Add a professional headline")}
@@ -398,6 +442,34 @@ function ProfilePage() {
                 {done.missing[0] && (
                   <p className="mt-3 text-sm text-muted-foreground">Next: {done.missing[0]}</p>
                 )}
+                <div className="mt-4 border-t border-border pt-3">
+                  {profile.profile_verification_status === "verified" ? (
+                    <div className="flex items-center gap-2 text-sm font-medium text-primary">
+                      <VerifiedBadge />
+                      <span>Profile verified</span>
+                    </div>
+                  ) : done.percent >= 75 ? (
+                    <div className="space-y-2">
+                      <p className="text-xs text-muted-foreground">
+                        Your profile is {done.percent}% complete — ready for Career ID verification.
+                      </p>
+                      <Button
+                        size="sm"
+                        className="w-full"
+                        disabled={verifyNow.isPending}
+                        onClick={() => verifyNow.mutate()}
+                      >
+                        <ShieldCheck />
+                        {verifyNow.isPending ? "Verifying…" : "Verify Now"}
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Complete at least 75% of your Career ID to unlock Verify Now (
+                      {75 - done.percent}% more).
+                    </p>
+                  )}
+                </div>
               </div>
 
               <div className="rounded-xl border border-border bg-card p-4">
@@ -477,6 +549,51 @@ function ProfilePage() {
               </div>
             </>
           )}
+
+          <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+            <h2 className="text-sm font-semibold">Account role &amp; workspace</h2>
+            <p className="text-xs text-muted-foreground">
+              Switch between Job Seeker, Employer, or Both anytime. Navigation and workspace tools
+              update immediately.
+            </p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  ["seeker", "Job Seeker"],
+                  ["employer", "Employer"],
+                  ["both", "Both"],
+                ] as const
+              ).map(([roleId, label]) => {
+                const active = profile.account_type === roleId;
+                return (
+                  <button
+                    key={roleId}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (active) return;
+                      patch.mutate(
+                        { account_type: roleId },
+                        {
+                          onSuccess: () => {
+                            toast.success(`Switched to ${label} mode`);
+                            void qc.invalidateQueries({ queryKey: ["employer-workspace"] });
+                          },
+                        },
+                      );
+                    }}
+                    className={
+                      active
+                        ? "h-10 rounded-lg border border-primary bg-secondary text-xs font-semibold text-primary"
+                        : "h-10 rounded-lg border border-border bg-background text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                    }
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="space-y-3 rounded-xl border border-border bg-card p-4">
             <h2 className="text-sm font-semibold">Privacy &amp; notifications</h2>
@@ -806,19 +923,8 @@ function EntryRow({
             </a>
           )}
         </div>
-        <StatusBadge status={e.verification_status} />
       </div>
       <div className="mt-1 flex gap-1">
-        {(e.verification_status === "self_declared" || e.verification_status === "rejected") && (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => onAction("request")}>
-            <ShieldCheck /> Request verification
-          </Button>
-        )}
-        {e.verification_status === "pending" && (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => onAction("cancel")}>
-            Cancel request
-          </Button>
-        )}
         <Button
           variant="ghost"
           size="sm"

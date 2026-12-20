@@ -44,6 +44,8 @@ export interface JobokaProfileRow {
   notify_messages: boolean;
   consent_marketing: boolean;
   account_status: "active" | "restricted" | "deactivated";
+  profile_verification_status: "unverified" | "pending" | "verified" | "rejected";
+  profile_verified_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -288,7 +290,10 @@ export async function ensureJobokaSchema(): Promise<void> {
   const sql = getDb();
   schemaPromise = (async () => {
     const check = await sql<{ ready: boolean }[]>`
-      select to_regclass('joboka.admin_audit_logs') is not null as ready
+      select (
+        to_regclass('joboka.admin_audit_logs') is not null
+        and col_length('joboka.profiles', 'profile_verification_status') is not null
+      ) as ready
     `;
     if (check[0]?.ready) {
       schemaReady = true;
@@ -341,7 +346,9 @@ export async function ensureJobokaSchema(): Promise<void> {
         add column if not exists notify_proposals boolean not null default true,
         add column if not exists notify_messages boolean not null default true,
         add column if not exists consent_marketing boolean not null default false,
-        add column if not exists account_status text not null default 'active';
+        add column if not exists account_status text not null default 'active',
+        add column if not exists profile_verification_status text not null default 'unverified',
+        add column if not exists profile_verified_at timestamptz;
 
       create table if not exists joboka.career_entries (
         id uuid primary key default gen_random_uuid(),

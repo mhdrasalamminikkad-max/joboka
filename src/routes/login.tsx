@@ -1,4 +1,4 @@
-import { SignIn, SignUp, useAuth } from "@clerk/tanstack-react-start";
+import { ClerkLoaded, ClerkLoading, SignIn, SignUp, useAuth } from "@clerk/tanstack-react-start";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -30,6 +30,20 @@ export const Route = createFileRoute("/login")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
+    ],
+    links: [
+      {
+        rel: "preload",
+        as: "script",
+        href: "/__clerk/npm/@clerk/clerk-js@6/dist/clerk.browser.js",
+        crossOrigin: "anonymous",
+      },
+      {
+        rel: "preload",
+        as: "script",
+        href: "/__clerk/npm/@clerk/ui@1/dist/ui.browser.js",
+        crossOrigin: "anonymous",
+      },
     ],
   }),
   component: Login,
@@ -65,11 +79,11 @@ const clerkAppearance = {
   },
 };
 
-function SignedInRedirect() {
+function SignedInRedirect({ target = "/home" }: { target?: string }) {
   const navigate = useNavigate();
   useEffect(() => {
-    void navigate({ to: "/home", replace: true });
-  }, [navigate]);
+    void navigate({ to: target as "/home", replace: true });
+  }, [navigate, target]);
 
   return (
     <div className="rounded-2xl border border-border bg-card p-8 text-center shadow-xs">
@@ -79,45 +93,68 @@ function SignedInRedirect() {
       <h2 className="mt-4 text-lg font-bold">You&apos;re signed in</h2>
       <p className="mt-1 text-sm text-muted-foreground">Opening your Joboka workspace…</p>
       <Button asChild className="mt-5 w-full">
-        <Link to="/home">Continue to Dashboard</Link>
+        <Link to={target as "/home"}>Continue to Dashboard</Link>
       </Button>
     </div>
   );
 }
 
-function ClerkAuthCard({ signup }: { signup: boolean }) {
-  const { isLoaded, isSignedIn } = useAuth();
-
-  if (!isLoaded) {
-    return (
-      <div className="space-y-3 rounded-2xl border border-border bg-card p-6">
-        <div className="h-5 w-36 animate-pulse rounded-md bg-muted" />
-        <div className="h-4 w-52 animate-pulse rounded-md bg-muted/70" />
-        <div className="mt-4 h-11 w-full animate-pulse rounded-[10px] bg-muted" />
-        <div className="h-11 w-full animate-pulse rounded-[10px] bg-muted/80" />
+function AuthCardSkeleton() {
+  return (
+    <div className="space-y-4 rounded-2xl border border-border bg-card p-6">
+      <div className="space-y-1.5">
+        <div className="h-5 w-40 animate-pulse rounded-md bg-muted" />
+        <div className="h-4 w-56 animate-pulse rounded-md bg-muted/70" />
+      </div>
+      <div className="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-border bg-background text-sm font-medium text-muted-foreground">
+        <span className="size-4 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+        Loading Google &amp; email options…
+      </div>
+      <div className="space-y-2.5 pt-1">
+        <div className="h-11 w-full animate-pulse rounded-[10px] bg-muted/70" />
         <div className="h-11 w-full animate-pulse rounded-[10px] bg-primary/20" />
       </div>
-    );
-  }
+    </div>
+  );
+}
 
-  if (isSignedIn) {
-    return <SignedInRedirect />;
-  }
+function ClerkAuthCard({
+  signup,
+  targetRole,
+}: {
+  signup: boolean;
+  targetRole: "seeker" | "employer" | "both" | "keep";
+}) {
+  const { isSignedIn } = useAuth();
+  const redirectTarget = targetRole === "keep" ? "/home" : `/home?role=${targetRole}`;
 
-  return signup ? (
-    <SignUp
-      routing="hash"
-      signInUrl="/login"
-      fallbackRedirectUrl="/home"
-      appearance={clerkAppearance}
-    />
-  ) : (
-    <SignIn
-      routing="hash"
-      signUpUrl="/login?mode=signup"
-      fallbackRedirectUrl="/home"
-      appearance={clerkAppearance}
-    />
+  return (
+    <>
+      <ClerkLoading>
+        <AuthCardSkeleton />
+      </ClerkLoading>
+      <ClerkLoaded>
+        {isSignedIn ? (
+          <SignedInRedirect target={redirectTarget} />
+        ) : signup ? (
+          <SignUp
+            routing="hash"
+            signInUrl="/login"
+            forceRedirectUrl={redirectTarget}
+            fallbackRedirectUrl={redirectTarget}
+            appearance={clerkAppearance}
+          />
+        ) : (
+          <SignIn
+            routing="hash"
+            signUpUrl="/login?mode=signup"
+            {...(targetRole !== "keep" ? { forceRedirectUrl: redirectTarget } : {})}
+            fallbackRedirectUrl={redirectTarget}
+            appearance={clerkAppearance}
+          />
+        )}
+      </ClerkLoaded>
+    </>
   );
 }
 
@@ -153,25 +190,32 @@ function Login() {
   const [pickedRole, setPickedRole] = useState<"seeker" | "employer" | "both">(
     role === "employer" || role === "both" ? role : "seeker",
   );
+  const [signInRole, setSignInRole] = useState<"keep" | "seeker" | "employer" | "both">(
+    role === "seeker" || role === "employer" || role === "both" ? role : "keep",
+  );
+  const effectiveTargetRole = signup ? pickedRole : signInRole;
 
   useEffect(() => {
     if (role === "seeker" || role === "employer" || role === "both") {
       setPickedRole(role);
+      setSignInRole(role);
     }
   }, [role]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      if (signup || role === "seeker" || role === "employer" || role === "both") {
-        window.sessionStorage.setItem(PENDING_ROLE_STORAGE_KEY, pickedRole);
+      if (effectiveTargetRole !== "keep") {
+        window.sessionStorage.setItem(PENDING_ROLE_STORAGE_KEY, effectiveTargetRole);
+        window.localStorage.setItem(PENDING_ROLE_STORAGE_KEY, effectiveTargetRole);
       } else {
         window.sessionStorage.removeItem(PENDING_ROLE_STORAGE_KEY);
+        window.localStorage.removeItem(PENDING_ROLE_STORAGE_KEY);
       }
     } catch {
       // Ignore storage errors
     }
-  }, [pickedRole, role, signup]);
+  }, [effectiveTargetRole]);
 
   return (
     <div className="min-h-dvh bg-background lg:grid lg:grid-cols-[minmax(380px,0.92fr)_1.08fr]">
@@ -291,7 +335,7 @@ function Login() {
             </button>
           </div>
 
-          {signup && (
+          {signup ? (
             <div className="grid grid-cols-3 gap-2">
               {ROLE_OPTIONS.map((r) => {
                 const Icon = r.icon;
@@ -317,6 +361,36 @@ function Login() {
                 );
               })}
             </div>
+          ) : (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                Open workspace as (optional)
+              </p>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(
+                  [
+                    ["keep", "Saved"],
+                    ["seeker", "Seeker"],
+                    ["employer", "Employer"],
+                    ["both", "Both"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setSignInRole(id)}
+                    className={cn(
+                      "h-9 rounded-lg border px-2 text-xs font-medium transition-colors",
+                      signInRole === id
+                        ? "border-primary bg-secondary text-primary"
+                        : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
 
           {!clerkReady ? (
@@ -332,7 +406,7 @@ function Login() {
               </Button>
             </div>
           ) : (
-            <ClerkAuthCard signup={signup} />
+            <ClerkAuthCard signup={signup} targetRole={effectiveTargetRole} />
           )}
 
           <p className="text-center text-xs text-muted-foreground">

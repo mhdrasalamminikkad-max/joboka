@@ -2,6 +2,7 @@ import { Show, UserButton } from "@clerk/tanstack-react-start";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { z } from "zod";
 import {
   BadgeCheck,
   Bookmark,
@@ -27,11 +28,13 @@ import { Progress } from "@/components/ui/progress";
 import { useAccountRole, useCandidate, useSession } from "@/hooks/use-session";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { completion, initials } from "@/lib/career";
+import { profileBundleQuery } from "@/lib/career-queries";
 import { useClerkConfigured } from "@/lib/clerk-context";
 import { getEmployerWorkspaceFn } from "@/lib/ecosystem-fns";
 import { computeMatch, evaluateAutopilotMatch } from "@/lib/matching";
 
 export const Route = createFileRoute("/home")({
+  validateSearch: z.object({ role: z.string().optional() }),
   head: () => ({
     meta: [
       { title: "Home — Joboka" },
@@ -55,6 +58,10 @@ function HomePage() {
   const clerkReady = useClerkConfigured();
   const session = useSession();
   const { accountType, isEmployer, isPureEmployer } = useAccountRole();
+  const { data: profileBundle } = useQuery({
+    ...profileBundleQuery(),
+    enabled: Boolean(session) && !isPureEmployer,
+  });
   const candidate = useCandidate();
   const {
     jobs,
@@ -89,7 +96,9 @@ function HomePage() {
         .slice(0, 3)
     : [];
   const unreadNotifications = notifications.filter((n) => !n.read);
-  const profileCompletion = session ? completion(session.profile, []) : null;
+  const profileCompletion = session
+    ? completion(session.profile, profileBundle?.entries ?? [])
+    : null;
   const completionPct = profileCompletion ? profileCompletion.percent : 0;
 
   const quick = [
@@ -335,7 +344,12 @@ function HomePage() {
                 className="mt-3 inline-block text-sm font-medium text-primary"
               >
                 {session
-                  ? (profileCompletion?.missing[0] ?? "Complete your Career ID to boost matches")
+                  ? session.profile.profile_verification_status === "verified"
+                    ? "Verified Career ID"
+                    : completionPct >= 75
+                      ? "75%+ complete — Verify Now →"
+                      : (profileCompletion?.missing[0] ??
+                        "Complete your Career ID to boost matches")
                   : "Sign in to create your Career ID"}
               </Link>
             </section>

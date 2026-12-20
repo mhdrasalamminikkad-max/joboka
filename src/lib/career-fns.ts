@@ -46,6 +46,7 @@ export interface PublicProfileDto {
   avatar_url?: string;
   expected_salary?: number | null;
   email?: string;
+  verified?: boolean;
   entries: PublicEntryDto[];
 }
 
@@ -427,6 +428,8 @@ export const getSessionDataFn = createServerFn({ method: "GET" }).handler(async 
       notify_messages: true,
       consent_marketing: false,
       account_status: "active",
+      profile_verification_status: "unverified",
+      profile_verified_at: null,
       created_at: nowIso,
       updated_at: nowIso,
     };
@@ -535,43 +538,20 @@ export const updateProfileFn = createServerFn({ method: "POST" })
     enforceRateLimit(userId, "update_profile", 30, 60_000);
     const sql = getDb();
 
-    const runUpdate = () => sql<JobokaProfileRow[]>`
-      update joboka.profiles
-      set
-        full_name = case when ${data.full_name !== undefined} then ${data.full_name ?? ""} else full_name end,
-        headline = case when ${data.headline !== undefined} then ${data.headline ?? ""} else headline end,
-        city = case when ${data.city !== undefined} then ${data.city ?? ""} else city end,
-        bio = case when ${data.bio !== undefined} then ${data.bio ?? ""} else bio end,
-        qualification = case when ${data.qualification !== undefined} then ${data.qualification ?? ""} else qualification end,
-        experience_years = case when ${data.experience_years !== undefined} then ${data.experience_years ?? 0} else experience_years end,
-        skills = case when ${data.skills !== undefined} then ${data.skills ?? []} else skills end,
-        languages = case when ${data.languages !== undefined} then ${data.languages ?? []} else languages end,
-        expected_salary = case when ${data.expected_salary !== undefined} then ${data.expected_salary ?? null} else expected_salary end,
-        preferred_cities = case when ${data.preferred_cities !== undefined} then ${data.preferred_cities ?? []} else preferred_cities end,
-        preferred_industries = case when ${data.preferred_industries !== undefined} then ${data.preferred_industries ?? []} else preferred_industries end,
-        work_modes = case when ${data.work_modes !== undefined} then ${data.work_modes ?? []} else work_modes end,
-        account_type = case when ${data.account_type !== undefined} then ${data.account_type ?? "seeker"} else account_type end,
-        availability_mode = case when ${data.availability_mode !== undefined} then ${data.availability_mode ?? "open"} else availability_mode end,
-        is_public = case when ${data.is_public !== undefined} then ${data.is_public ?? false} else is_public end,
-        avatar_url = case when ${data.avatar_url !== undefined} then ${data.avatar_url ?? ""} else avatar_url end,
-        privacy_show_photo = case when ${data.privacy_show_photo !== undefined} then ${data.privacy_show_photo ?? true} else privacy_show_photo end,
-        privacy_show_salary = case when ${data.privacy_show_salary !== undefined} then ${data.privacy_show_salary ?? false} else privacy_show_salary end,
-        privacy_show_email = case when ${data.privacy_show_email !== undefined} then ${data.privacy_show_email ?? false} else privacy_show_email end,
-        autopilot_enabled = case when ${data.autopilot_enabled !== undefined} then ${data.autopilot_enabled ?? false} else autopilot_enabled end,
-        autopilot_notifications = case when ${data.autopilot_notifications !== undefined} then ${data.autopilot_notifications ?? true} else autopilot_notifications end,
-        desired_role = case when ${data.desired_role !== undefined} then ${data.desired_role ?? ""} else desired_role end,
-        company_characteristics = case when ${data.company_characteristics !== undefined} then ${data.company_characteristics ?? []} else company_characteristics end,
-        career_goals = case when ${data.career_goals !== undefined} then ${data.career_goals ?? ""} else career_goals end,
-        required_benefits = case when ${data.required_benefits !== undefined} then ${data.required_benefits ?? []} else required_benefits end,
-        min_acceptable_salary = case when ${data.min_acceptable_salary !== undefined} then ${data.min_acceptable_salary ?? null} else min_acceptable_salary end,
-        excluded_employers = case when ${data.excluded_employers !== undefined} then ${data.excluded_employers ?? []} else excluded_employers end,
-        notify_proposals = case when ${data.notify_proposals !== undefined} then ${data.notify_proposals ?? true} else notify_proposals end,
-        notify_messages = case when ${data.notify_messages !== undefined} then ${data.notify_messages ?? true} else notify_messages end,
-        consent_marketing = case when ${data.consent_marketing !== undefined} then ${data.consent_marketing ?? false} else consent_marketing end,
-        updated_at = now()
-      where user_id = ${userId}
-      returning *
-    `;
+    const patchEntries = Object.entries(data).filter(([, v]) => v !== undefined);
+    const patchObj = Object.fromEntries(patchEntries);
+    const cols = Object.keys(patchObj);
+    const runUpdate = () =>
+      cols.length > 0
+        ? sql<JobokaProfileRow[]>`
+            update joboka.profiles
+            set ${sql(patchObj, cols)}, updated_at = now()
+            where user_id = ${userId}
+            returning *
+          `
+        : sql<JobokaProfileRow[]>`
+            select * from joboka.profiles where user_id = ${userId} limit 1
+          `;
 
     let rows = await runUpdate();
     if (rows.length === 0) {
@@ -581,6 +561,48 @@ export const updateProfileFn = createServerFn({ method: "POST" })
 
     return rows[0];
   });
+
+export const verifyProfileNowFn = createServerFn({ method: "POST" }).handler(async () => {
+  const [{ auth }, { ensureJobokaSchema, getDb }, { completion }] = await Promise.all([
+    import("@clerk/tanstack-react-start/server"),
+    import("./db.server"),
+    import("./career"),
+  ]);
+  const [{ isAuthenticated, userId }] = await Promise.all([auth(), ensureJobokaSchema()]);
+  if (!isAuthenticated || !userId) {
+    throw new Error("Unauthorized");
+  }
+  const sql = getDb();
+
+  const [profiles, entries] = await Promise.all([
+    sql<JobokaProfileRow[]>`select * from joboka.profiles where user_id = ${userId} limit 1`,
+    sql<JobokaCareerEntryRow[]>`
+      select * from joboka.career_entries where user_id = ${userId}
+    `,
+  ]);
+  const profile = profiles[0];
+  if (!profile) {
+    throw new Error("Profile not found.");
+  }
+
+  const calc = completion(profile, entries);
+  if (calc.percent < 75) {
+    throw new Error(
+      `Complete at least 75% of your Career ID before verifying (currently ${calc.percent}%).`,
+    );
+  }
+
+  const updated = await sql<JobokaProfileRow[]>`
+    update joboka.profiles
+    set
+      profile_verification_status = 'verified',
+      profile_verified_at = now(),
+      updated_at = now()
+    where user_id = ${userId}
+    returning *
+  `;
+  return updated[0] ?? { ...profile, profile_verification_status: "verified" as const };
+});
 
 const addEntrySchema = z.object({
   category: z.enum([
@@ -1399,6 +1421,7 @@ export const getPublicCareerProfileFn = createServerFn({ method: "GET" })
           ? { expected_salary: p.expected_salary }
           : {}),
         ...(p.privacy_show_email && p.email ? { email: p.email } : {}),
+        verified: p.profile_verification_status === "verified",
         entries: entries.map((e) => ({
           id: e.id,
           category: e.category,

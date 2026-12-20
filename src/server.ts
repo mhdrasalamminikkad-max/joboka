@@ -57,13 +57,18 @@ async function handleClerkProxyRequest(request: Request): Promise<Response | nul
   }
 
   const method = request.method.toUpperCase();
+  const isNpmAsset = upstreamPath.startsWith("/npm/") && (method === "GET" || method === "HEAD");
   const hasBody = method !== "GET" && method !== "HEAD";
   const body = hasBody ? await request.arrayBuffer() : undefined;
+
+  if (isNpmAsset) {
+    reqHeaders.delete("cookie");
+  }
 
   const upstream = await fetch(upstreamUrl, {
     method,
     headers: reqHeaders,
-    redirect: "manual",
+    redirect: isNpmAsset ? "follow" : "manual",
     ...(body !== undefined ? { body } : {}),
   });
 
@@ -74,21 +79,30 @@ async function handleClerkProxyRequest(request: Request): Promise<Response | nul
       lower === "content-encoding" ||
       lower === "content-length" ||
       lower === "transfer-encoding" ||
-      lower === "set-cookie"
+      lower === "set-cookie" ||
+      (isNpmAsset &&
+        (lower === "cache-control" || lower === "pragma" || lower === "expires" || lower === "age"))
     ) {
       continue;
     }
     resHeaders.append(key, value);
   }
 
-  const setCookies =
-    typeof upstream.headers.getSetCookie === "function" ? upstream.headers.getSetCookie() : [];
-  for (const cookie of setCookies) {
-    resHeaders.append("set-cookie", cookie);
-  }
-  if (setCookies.length === 0) {
-    const single = upstream.headers.get("set-cookie");
-    if (single) resHeaders.append("set-cookie", single);
+  if (isNpmAsset && upstream.ok) {
+    resHeaders.set(
+      "cache-control",
+      "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+    );
+  } else {
+    const setCookies =
+      typeof upstream.headers.getSetCookie === "function" ? upstream.headers.getSetCookie() : [];
+    for (const cookie of setCookies) {
+      resHeaders.append("set-cookie", cookie);
+    }
+    if (setCookies.length === 0) {
+      const single = upstream.headers.get("set-cookie");
+      if (single) resHeaders.append("set-cookie", single);
+    }
   }
 
   return new Response(upstream.body, {
