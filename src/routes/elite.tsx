@@ -4,7 +4,9 @@ import { useState } from "react";
 import { CheckCircle2, Crown, EyeOff, Lock, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { PublicFooter, PublicHeader } from "@/components/joboka/PublicHeader";
+import { AppShell } from "@/components/joboka/AppShell";
 import { JobCard } from "@/components/joboka/JobCard";
+import { PageHeader } from "@/components/joboka/ui";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -49,6 +51,7 @@ function Elite() {
   const [achievementsSummary, setAchievementsSummary] = useState("");
   const [executivePreferences, setExecutivePreferences] = useState("");
   const [confidentialMode, setConfidentialMode] = useState(true);
+  const [formErr, setFormErr] = useState("");
 
   const { data: eliteStatus } = useQuery({
     queryKey: ["elite-status", session?.userId],
@@ -74,16 +77,15 @@ function Elite() {
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not submit application."),
   });
 
-  return (
-    <div>
-      <PublicHeader />
-      <section className="bg-elite text-elite-foreground">
-        <div className="mx-auto max-w-6xl px-4 py-16 md:px-6 md:py-24">
+  const content = (
+    <>
+      <section className={cn("bg-elite text-elite-foreground", session && "mt-3 rounded-2xl")}>
+        <div className={cn("mx-auto max-w-6xl px-4 py-12 md:px-6", !session && "py-16 md:py-24")}>
           <Crown className="size-10 text-gold" strokeWidth={1.5} aria-hidden />
-          <h1 className="mt-5 max-w-2xl text-4xl font-bold leading-tight md:text-5xl">
+          <h1 className="mt-5 max-w-2xl text-3xl font-bold leading-tight md:text-5xl">
             Executive careers, handled discreetly.
           </h1>
-          <p className="mt-4 max-w-xl text-lg text-elite-foreground/75">
+          <p className="mt-4 max-w-xl text-base text-elite-foreground/75 md:text-lg">
             For CEOs, CFOs, CTOs, directors, chartered accountants and senior specialists. Elite
             status is earned through verified credentials — never bought.
           </p>
@@ -98,7 +100,10 @@ function Elite() {
             ) : (
               <button
                 type="button"
-                onClick={() => setApplyOpen(true)}
+                onClick={() => {
+                  setFormErr("");
+                  setApplyOpen(true);
+                }}
                 className="mt-8 inline-flex h-12 items-center rounded-[9px] bg-gold px-6 text-sm font-semibold text-elite"
               >
                 {eliteStatus?.application
@@ -118,7 +123,7 @@ function Elite() {
       </section>
 
       {session && !isPureEmployer && eliteStatus && (
-        <section className="mx-auto max-w-6xl px-4 pt-10 md:px-6">
+        <section className={cn("mx-auto max-w-6xl pt-8", !session && "px-4 md:px-6")}>
           <div className="rounded-xl border border-border bg-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold">
@@ -148,7 +153,12 @@ function Elite() {
         </section>
       )}
 
-      <section className="mx-auto grid max-w-6xl gap-6 px-4 py-14 md:grid-cols-3 md:px-6">
+      <section
+        className={cn(
+          "mx-auto grid max-w-6xl gap-6 py-10 md:grid-cols-3",
+          !session && "px-4 py-14 md:px-6",
+        )}
+      >
         {[
           [
             EyeOff,
@@ -176,7 +186,7 @@ function Elite() {
           );
         })}
       </section>
-      <section className="mx-auto max-w-6xl px-4 pb-16 md:px-6">
+      <section className={cn("mx-auto max-w-6xl pb-12", !session && "px-4 pb-16 md:px-6")}>
         <div className="flex items-end justify-between">
           <h2 className="text-2xl font-bold">Elite opportunities</h2>
           <Link to="/jobs" search={{ tab: "elite" }} className="text-sm font-semibold text-primary">
@@ -245,18 +255,52 @@ function Elite() {
               />
               Enable confidential executive discovery (name hidden until disclosure)
             </label>
+            {formErr && <p className="text-sm text-destructive">{formErr}</p>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setApplyOpen(false)}>
               Cancel
             </Button>
-            <Button disabled={applyMutation.isPending} onClick={() => applyMutation.mutate()}>
+            <Button
+              disabled={applyMutation.isPending}
+              onClick={() => {
+                if (leadershipSummary.trim().length < 15) {
+                  setFormErr("Describe your leadership experience (at least 15 characters).");
+                  return;
+                }
+                if (achievementsSummary.trim().length < 15) {
+                  setFormErr("Summarize key achievements (at least 15 characters).");
+                  return;
+                }
+                if (executivePreferences.trim().length < 8) {
+                  setFormErr("Specify your executive preferences (at least 8 characters).");
+                  return;
+                }
+                setFormErr("");
+                applyMutation.mutate();
+              }}
+            >
               {applyMutation.isPending ? "Submitting…" : "Submit Application"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </>
+  );
 
+  if (session) {
+    return (
+      <AppShell wide>
+        <PageHeader title="Joboka Elite" back />
+        <div className="px-4 lg:px-0">{content}</div>
+      </AppShell>
+    );
+  }
+
+  return (
+    <div>
+      <PublicHeader />
+      {content}
       <PublicFooter />
     </div>
   );

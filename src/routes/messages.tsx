@@ -8,13 +8,13 @@ import {
   Check,
   Flag,
   MoreVertical,
-  Paperclip,
   Send,
-  ShieldOff,
+  UserCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/joboka/AppShell";
 import { CompanyLogo } from "@/components/joboka/CompanyLogo";
+import { ReportDialog } from "@/components/joboka/ReportDialog";
 import { BackButton, PageHeader } from "@/components/joboka/ui";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +23,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useAccountRole, useSession } from "@/hooks/use-session";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { ensureAuthenticatedRoute } from "@/lib/career-queries";
 import { cn } from "@/lib/utils";
@@ -46,8 +47,11 @@ export const Route = createFileRoute("/messages")({
 
 function MessagesPage() {
   const { c } = Route.useSearch();
+  const session = useSession();
+  const { isSeeker } = useAccountRole();
   const { conversations, getCompany, sendMessage, setInterviewStatus } = useWorkspace();
   const [text, setText] = useState("");
+  const [reportOpen, setReportOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const conv = conversations.find((x) => x.id === c);
   const company = conv ? getCompany(conv.companyId) : undefined;
@@ -140,19 +144,8 @@ function MessagesPage() {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onSelect={() =>
-                toast("Report received", { description: "Our trust team reviews every report." })
-              }
-            >
-              <Flag /> Report
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() =>
-                toast("Blocked", { description: `${company.name} can no longer message you.` })
-              }
-            >
-              <ShieldOff /> Block
+            <DropdownMenuItem onSelect={() => setReportOpen(true)}>
+              <Flag /> Report concern
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -236,18 +229,20 @@ function MessagesPage() {
         onSubmit={submit}
         className="flex shrink-0 items-center gap-2 border-t border-border bg-card px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5"
       >
-        <button
-          type="button"
-          aria-label="Attach file"
-          onClick={() =>
-            toast("Attachments coming soon", {
-              description: "Share portfolio or document links directly in chat or your Career ID.",
-            })
-          }
-          className="grid size-11 place-items-center rounded-lg text-muted-foreground hover:bg-muted"
-        >
-          <Paperclip className="size-5" />
-        </button>
+        {isSeeker && session?.profile.career_id && (
+          <button
+            type="button"
+            title="Insert your Career ID link"
+            aria-label="Share Career ID link"
+            onClick={() => {
+              const link = `${window.location.origin}/id/${session.profile.career_id}`;
+              setText((prev) => (prev.includes(link) ? prev : prev ? `${prev} ${link}` : link));
+            }}
+            className="grid size-11 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary"
+          >
+            <UserCheck className="size-5" />
+          </button>
+        )}
         <label className="flex h-11 min-w-0 flex-1 items-center rounded-full border border-input bg-background px-4">
           <span className="sr-only">Message</span>
           <input
@@ -271,6 +266,16 @@ function MessagesPage() {
 
   return (
     <>
+      {company && (
+        <ReportDialog
+          targetType="company"
+          targetRef={company.id}
+          targetLabel={company.name}
+          open={reportOpen}
+          onOpenChange={setReportOpen}
+          hideTrigger
+        />
+      )}
       {/* Mobile: full-screen thread when one is open */}
       {conv && <div className="lg:hidden">{thread}</div>}
       <div className={cn(conv && "hidden lg:block")}>

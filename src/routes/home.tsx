@@ -4,13 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   BadgeCheck,
-  Bell,
   Bookmark,
   Briefcase,
   Building2,
   CalendarDays,
   CheckCircle2,
-  Menu,
   Search,
   Send,
   Shield,
@@ -18,7 +16,7 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
-import { AppShell } from "@/components/joboka/AppShell";
+import { AppShell, MobileMoreSheet, NotificationsButton } from "@/components/joboka/AppShell";
 import { Logo } from "@/components/joboka/Logo";
 import { EliteBanner } from "@/components/joboka/EliteBanner";
 import { JobCard } from "@/components/joboka/JobCard";
@@ -113,44 +111,35 @@ function HomePage() {
   return (
     <AppShell>
       <header className="flex h-14 items-center gap-2 px-3 lg:hidden">
-        <Link to="/about" aria-label="Menu" className="grid size-11 place-items-center rounded-lg">
-          <Menu className="size-6" />
-        </Link>
+        <MobileMoreSheet />
         <Logo size="sm" />
-        <Link
-          to="/proposals"
-          aria-label="Notifications"
-          className="relative ml-auto grid size-11 place-items-center rounded-lg"
-        >
-          <Bell className="size-6" />
-          {pending.length > 0 && (
-            <span className="absolute right-3 top-2.5 size-2 rounded-full bg-destructive" />
+        <div className="ml-auto flex items-center gap-1">
+          <NotificationsButton />
+          {clerkReady ? (
+            <>
+              <Show when="signed-in">
+                <UserButton />
+              </Show>
+              <Show when="signed-out">
+                <Link
+                  to="/login"
+                  aria-label="Sign in"
+                  className="grid size-9 place-items-center rounded-full bg-secondary text-xs font-bold text-primary"
+                >
+                  {initials(candidate.name)}
+                </Link>
+              </Show>
+            </>
+          ) : (
+            <Link
+              to="/login"
+              aria-label="Sign in"
+              className="grid size-9 place-items-center rounded-full bg-secondary text-xs font-bold text-primary"
+            >
+              {initials(candidate.name)}
+            </Link>
           )}
-        </Link>
-        {clerkReady ? (
-          <>
-            <Show when="signed-in">
-              <UserButton />
-            </Show>
-            <Show when="signed-out">
-              <Link
-                to="/login"
-                aria-label="Sign in"
-                className="grid size-9 place-items-center rounded-full bg-secondary text-xs font-bold text-primary"
-              >
-                {initials(candidate.name)}
-              </Link>
-            </Show>
-          </>
-        ) : (
-          <Link
-            to="/login"
-            aria-label="Sign in"
-            className="grid size-9 place-items-center rounded-full bg-secondary text-xs font-bold text-primary"
-          >
-            {initials(candidate.name)}
-          </Link>
-        )}
+        </div>
       </header>
 
       <div className="px-4 lg:px-0">
@@ -409,7 +398,7 @@ function HomePage() {
 function EmployerHomeView({ firstName }: { firstName: string }) {
   const clerkReady = useClerkConfigured();
   const session = useSession();
-  const { proposals, conversations, notifications, getCompany } = useWorkspace();
+  const { proposals, conversations, getCompany } = useWorkspace();
   const { data: workspace, isPending } = useQuery({
     queryKey: ["employer-home", session?.userId],
     enabled: Boolean(session),
@@ -422,7 +411,6 @@ function EmployerHomeView({ firstName }: { firstName: string }) {
       .filter((m) => m.interview && m.interview.status === "PENDING")
       .map((m) => ({ c, m })),
   );
-  const unreadCount = notifications.filter((n) => !n.read).length;
   const companies = workspace?.companies ?? [];
   const postedJobs = workspace?.jobs ?? [];
   const recommendedCount = workspace?.recommendedCandidates.length ?? 0;
@@ -438,18 +426,12 @@ function EmployerHomeView({ firstName }: { firstName: string }) {
     <AppShell wide>
       <div className="px-4 pb-8 lg:px-0">
         <div className="flex h-14 items-center justify-between lg:hidden">
-          <Logo />
           <div className="flex items-center gap-1">
-            <Link
-              to="/messages"
-              aria-label="Messages and notifications"
-              className="relative grid size-11 place-items-center rounded-lg hover:bg-muted"
-            >
-              <Bell className="size-5" />
-              {unreadCount > 0 && (
-                <span className="absolute right-2.5 top-2.5 size-2 rounded-full bg-primary" />
-              )}
-            </Link>
+            <MobileMoreSheet />
+            <Logo size="sm" />
+          </div>
+          <div className="flex items-center gap-1">
+            <NotificationsButton />
             {clerkReady && (
               <Show when="signed-in">
                 <UserButton />

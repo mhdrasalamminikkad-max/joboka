@@ -53,6 +53,8 @@ function CareerFeedPage() {
   const [link, setLink] = useState("");
   const [appealPostId, setAppealPostId] = useState<string | null>(null);
   const [appealReason, setAppealReason] = useState("");
+  const [appealBusy, setAppealBusy] = useState(false);
+  const [composerErr, setComposerErr] = useState("");
 
   const { data: posts = [], isPending } = useQuery({
     queryKey: ["career-feed"],
@@ -100,7 +102,13 @@ function CareerFeedPage() {
         back
         actions={
           session ? (
-            <Button size="sm" onClick={() => setOpenComposer(true)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setComposerErr("");
+                setOpenComposer(true);
+              }}
+            >
               <Plus /> Share milestone
             </Button>
           ) : (
@@ -302,12 +310,34 @@ function CareerFeedPage() {
                 placeholder="https://"
               />
             </label>
+            {composerErr && <p className="text-sm text-destructive">{composerErr}</p>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpenComposer(false)}>
               Cancel
             </Button>
-            <Button disabled={publishMutation.isPending} onClick={() => publishMutation.mutate()}>
+            <Button
+              disabled={publishMutation.isPending}
+              onClick={() => {
+                const trimmedTitle = title.trim();
+                const trimmedBody = body.trim();
+                const trimmedLink = link.trim();
+                if (trimmedTitle.length < 3) {
+                  setComposerErr("Enter a title (at least 3 characters).");
+                  return;
+                }
+                if (trimmedBody.length < 10) {
+                  setComposerErr("Write at least 10 characters in details.");
+                  return;
+                }
+                if (trimmedLink && !/^https:\/\/\S+\.\S+$/.test(trimmedLink)) {
+                  setComposerErr("Links must start with https://");
+                  return;
+                }
+                setComposerErr("");
+                publishMutation.mutate();
+              }}
+            >
               {publishMutation.isPending ? "Publishing…" : "Publish"}
             </Button>
           </DialogFooter>
@@ -334,20 +364,28 @@ function CareerFeedPage() {
               Cancel
             </Button>
             <Button
+              disabled={appealBusy}
               onClick={async () => {
                 if (!appealPostId || appealReason.trim().length < 10) {
                   toast.error("Please write at least 10 characters.");
                   return;
                 }
-                await submitFeedAppealFn({
-                  data: { postId: appealPostId, reason: appealReason.trim() },
-                });
-                toast.success("Appeal submitted for admin review");
-                setAppealPostId(null);
-                setAppealReason("");
+                setAppealBusy(true);
+                try {
+                  await submitFeedAppealFn({
+                    data: { postId: appealPostId, reason: appealReason.trim() },
+                  });
+                  toast.success("Appeal submitted for admin review");
+                  setAppealPostId(null);
+                  setAppealReason("");
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : "Could not submit appeal.");
+                } finally {
+                  setAppealBusy(false);
+                }
               }}
             >
-              Submit Appeal
+              {appealBusy ? "Submitting…" : "Submit Appeal"}
             </Button>
           </DialogFooter>
         </DialogContent>

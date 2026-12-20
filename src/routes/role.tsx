@@ -1,8 +1,12 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Building2, Check, User, Users } from "lucide-react";
+import { toast } from "sonner";
 import { BackButton } from "@/components/joboka/ui";
 import { Button } from "@/components/ui/button";
+import { useSession } from "@/hooks/use-session";
+import { updateProfileFn } from "@/lib/career-fns";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/role")({
@@ -36,12 +40,32 @@ const roles = [
 ] as const;
 
 function RolePage() {
-  const [role, setRole] = useState<string>("seeker");
+  const session = useSession();
+  const qc = useQueryClient();
+  const [role, setRole] = useState<"seeker" | "employer" | "both">(
+    (session?.profile.account_type as "seeker" | "employer" | "both" | undefined) ?? "seeker",
+  );
   const nav = useNavigate();
+
+  const switchMutation = useMutation({
+    mutationFn: (account_type: "seeker" | "employer" | "both") =>
+      updateProfileFn({ data: { account_type } }),
+    onSuccess: (_updated, account_type) => {
+      qc.setQueryData<{ profile: { account_type: string } } | null>(["session"], (old) =>
+        old ? { ...old, profile: { ...old.profile, account_type } } : old,
+      );
+      void qc.invalidateQueries({ queryKey: ["session"] });
+      void qc.invalidateQueries({ queryKey: ["profile-bundle"] });
+      toast.success("Account role updated");
+      void nav({ to: account_type === "employer" ? "/employer" : "/home" });
+    },
+    onError: () => toast.error("Could not update role. Please try again."),
+  });
+
   return (
     <div className="flex min-h-dvh justify-center bg-card md:items-center md:bg-background">
       <div className="flex w-full max-w-md flex-col px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-3 md:rounded-2xl md:border md:border-border md:bg-card md:p-8">
-        <BackButton fallback="/welcome" />
+        <BackButton fallback={session ? "/home" : "/welcome"} />
         <h1 className="mt-4 text-[26px] font-bold leading-tight">How do you want to use Joboka?</h1>
         <p className="mt-2 text-muted-foreground">
           Choose your primary role. You can switch or add another role later.
@@ -90,9 +114,16 @@ function RolePage() {
         <Button
           size="lg"
           className="mt-auto w-full md:mt-8"
-          onClick={() => nav({ to: "/login", search: { mode: "signup", role } })}
+          disabled={switchMutation.isPending}
+          onClick={() => {
+            if (session) {
+              switchMutation.mutate(role);
+            } else {
+              void nav({ to: "/login", search: { mode: "signup", role } });
+            }
+          }}
         >
-          Continue
+          {switchMutation.isPending ? "Saving…" : session ? "Save role & continue" : "Continue"}
         </Button>
       </div>
     </div>

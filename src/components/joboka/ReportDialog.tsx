@@ -31,13 +31,21 @@ export function ReportDialog({
   targetType,
   targetRef,
   targetLabel,
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
+  hideTrigger = false,
 }: {
   targetType: "vacancy" | "company" | "user" | "message";
   targetRef: string;
   targetLabel: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }) {
   const session = useSession();
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = controlledOnOpenChange ?? setUncontrolledOpen;
   const [reason, setReason] = useState<string>("agent");
   const [details, setDetails] = useState("");
   const [busy, setBusy] = useState(false);
@@ -78,15 +86,17 @@ export function ReportDialog({
         setErr("");
       }}
     >
-      <DialogTrigger asChild>
-        <button
-          type="button"
-          className="inline-flex h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-destructive"
-        >
-          <Flag className="size-4" aria-hidden />
-          Report a concern
-        </button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-destructive"
+          >
+            <Flag className="size-4" aria-hidden />
+            Report a concern
+          </button>
+        </DialogTrigger>
+      )}
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Report a concern</DialogTitle>
